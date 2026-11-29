@@ -6,13 +6,13 @@
 
     <groupId>com.glowingcat</groupId>
     <artifactId>LayoutLynx-parent</artifactId>
-    <version>1.5.0</version>
+    <version>1.6.0</version>
     <packaging>pom</packaging>
 
     <name>LayoutLynx Parent</name>
 
     <properties>
-        <app.version>1.5.0</app.version>
+        <app.version>1.6.0</app.version>
         <copyright.years>2026</copyright.years>
         <maven.compiler.release>21</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>

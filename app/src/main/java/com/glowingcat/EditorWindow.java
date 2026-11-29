@@ -208,18 +208,12 @@ public class EditorWindow {
             aboutItem.addActionListener(e -> showAboutDialog());
             JMenuItem prefsItem = new JMenuItem("Settings...");
             prefsItem.addActionListener(e -> showPreferencesDialog());
-            JMenuItem aiSettingsItem = new JMenuItem("AI Settings...");
-            aiSettingsItem.addActionListener(e -> showAiSettingsDialog());
-            JMenuItem licenseItem = new JMenuItem("License Key...");
-            licenseItem.addActionListener(e -> showLicenseDialog());
             JMenuItem quitItem = new JMenuItem("Quit LayoutLynx");
             quitItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_Q, shortcutMask));
             quitItem.addActionListener(e -> exitApplication());
             appMenu.add(aboutItem);
             appMenu.addSeparator();
             appMenu.add(prefsItem);
-            appMenu.add(aiSettingsItem);
-            appMenu.add(licenseItem);
             appMenu.addSeparator();
             appMenu.add(quitItem);
             menuBar.add(appMenu);
@@ -264,12 +258,6 @@ public class EditorWindow {
         fileMenu.addSeparator();
         fileMenu.add(pageSetupItem);
         fileMenu.add(printItem);
-        if (isMac) {
-            fileMenu.addSeparator();
-            JMenuItem licenseItem = new JMenuItem("License Key...");
-            licenseItem.addActionListener(e -> showLicenseDialog());
-            fileMenu.add(licenseItem);
-        }
         menuBar.add(fileMenu);
 
         // --- Edit menu ---
@@ -336,12 +324,6 @@ public class EditorWindow {
         tidyItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_T, shortcutMask | KeyEvent.SHIFT_DOWN_MASK));
         tidyItem.addActionListener(e -> tidyDocument());
         editMenu.add(tidyItem);
-        if (isMac) {
-            editMenu.addSeparator();
-            JMenuItem aiSettingsMenuItem = new JMenuItem("AI Settings...");
-            aiSettingsMenuItem.addActionListener(e -> showAiSettingsDialog());
-            editMenu.add(aiSettingsMenuItem);
-        }
         menuBar.add(editMenu);
 
         // --- Search menu ---
@@ -424,6 +406,33 @@ public class EditorWindow {
             @Override public void menuCanceled(javax.swing.event.MenuEvent e) {}
         });
         menuBar.add(windowMenu);
+
+        // --- Help menu (far right) ---
+        JMenu helpMenu = new JMenu("Help");
+        helpMenu.add(urlMenuItem("Online Documentation", "https://glowingcat.com/UserGuides/LayoutLynx/"));
+        helpMenu.addSeparator();
+        helpMenu.add(urlMenuItem("Contact Support...", "https://form.jotform.com/261267663007053"));
+        helpMenu.add(urlMenuItem("Submit a Bug Report...", "https://github.com/richlesh/LayoutLynx/issues"));
+        helpMenu.add(urlMenuItem("Submit Feature Request...", "https://github.com/richlesh/LayoutLynx/issues"));
+        helpMenu.addSeparator();
+        helpMenu.add(urlMenuItem("Purchase License Key...", "https://glowingcatsoftware.onfastspring.com/"));
+        JMenuItem licenseKeyItem = new JMenuItem("License Key...");
+        licenseKeyItem.addActionListener(e -> showLicenseDialog());
+        helpMenu.add(licenseKeyItem);
+        JMenuItem checkForUpdatesItem = new JMenuItem("Check for Updates...");
+        checkForUpdatesItem.addActionListener(e -> checkForUpdates());
+        helpMenu.add(checkForUpdatesItem);
+        helpMenu.addSeparator();
+        JMenuItem aiSettingsMenuItem = new JMenuItem("AI Settings...");
+        aiSettingsMenuItem.addActionListener(e -> showAiSettingsDialog());
+        helpMenu.add(aiSettingsMenuItem);
+        JMenuItem aiAssistantItem = new JMenuItem("AI Assistant");
+        aiAssistantItem.addActionListener(e -> {
+            aiToggle.setSelected(!aiToggle.isSelected());
+            toggleAI();
+        });
+        helpMenu.add(aiAssistantItem);
+        menuBar.add(helpMenu);
 
         frame.setJMenuBar(menuBar);
     }
@@ -827,6 +836,90 @@ public class EditorWindow {
         previewToggle.setBackground(previewVisible ? preferences.getButtonHighlightColorObj() : null);
         previewToggle.setContentAreaFilled(previewVisible);
         previewToggle.setOpaque(previewVisible);
+    }
+
+    private JMenuItem urlMenuItem(String label, String url) {
+        JMenuItem item = new JMenuItem(label);
+        item.addActionListener(e -> {
+            try { Desktop.getDesktop().browse(java.net.URI.create(url)); }
+            catch (Exception ex) { /* ignore */ }
+        });
+        return item;
+    }
+
+    private void checkForUpdates() {
+        new Thread(() -> {
+            try {
+                java.net.http.HttpClient client = java.net.http.HttpClient.newBuilder()
+                        .followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
+                        .build();
+                java.net.http.HttpRequest request = java.net.http.HttpRequest.newBuilder()
+                        .uri(java.net.URI.create("https://api.github.com/repos/richlesh/LayoutLynx/releases/latest"))
+                        .header("Accept", "application/vnd.github+json")
+                        .GET()
+                        .build();
+                java.net.http.HttpResponse<String> response = client.send(request,
+                        java.net.http.HttpResponse.BodyHandlers.ofString());
+                String tagName = response.statusCode() == 200 ? extractJsonString(response.body(), "tag_name") : null;
+                if (tagName == null) {
+                    showUpdateError();
+                    return;
+                }
+                String remoteVersion = tagName.startsWith("v") ? tagName.substring(1) : tagName;
+                if (isNewerVersion(remoteVersion, AppVersion.get())) {
+                    SwingUtilities.invokeLater(() -> {
+                        try { Desktop.getDesktop().browse(
+                                java.net.URI.create("https://github.com/richlesh/LayoutLynx/releases")); }
+                        catch (Exception ex) { /* ignore */ }
+                    });
+                } else {
+                    SwingUtilities.invokeLater(() ->
+                        JOptionPane.showMessageDialog(frame, "You have the latest release.",
+                                "Check for Updates", JOptionPane.INFORMATION_MESSAGE));
+                }
+            } catch (Exception ex) {
+                showUpdateError();
+            }
+        }).start();
+    }
+
+    private void showUpdateError() {
+        SwingUtilities.invokeLater(() ->
+            JOptionPane.showMessageDialog(frame, "Unable to check for updates. Please try again later.",
+                    "Check for Updates", JOptionPane.WARNING_MESSAGE));
+    }
+
+    /** Returns true if remote is newer than current (e.g. "1.5.1" vs "1.5.0"). */
+    private static boolean isNewerVersion(String remote, String current) {
+        String[] r = remote.split("\\.");
+        String[] c = current.split("\\.");
+        int n = Math.max(r.length, c.length);
+        for (int i = 0; i < n; i++) {
+            int rv = i < r.length ? parseVersionPart(r[i]) : 0;
+            int cv = i < c.length ? parseVersionPart(c[i]) : 0;
+            if (rv > cv) return true;
+            if (rv < cv) return false;
+        }
+        return false;
+    }
+
+    private static int parseVersionPart(String part) {
+        try { return Integer.parseInt(part.replaceAll("[^0-9]", "")); }
+        catch (NumberFormatException e) { return 0; }
+    }
+
+    /** Simple JSON string extraction: finds "key":"value" and returns value. */
+    private static String extractJsonString(String json, String key) {
+        String search = "\"" + key + "\"";
+        int idx = json.indexOf(search);
+        if (idx < 0) return null;
+        idx = json.indexOf(":", idx + search.length());
+        if (idx < 0) return null;
+        idx = json.indexOf("\"", idx + 1);
+        if (idx < 0) return null;
+        int end = json.indexOf("\"", idx + 1);
+        if (end < 0) return null;
+        return json.substring(idx + 1, end);
     }
 
     private void toggleAI() {

@@ -1,6 +1,6 @@
 ![app_icon_256](app/src/main/resources/app_icon_256.png)
 
-# LayoutLynx 1.5.0
+# LayoutLynx 1.6.0
 
 A lightweight HTML/CSS editor with a live preview pane, built for rapid front-end prototyping and learning.
 
@@ -30,7 +30,7 @@ The AI always sees your current document content, so its suggestions are context
 
 ### Supported Providers
 
-Configure your LLM provider via **AI Settings...** (in the Edit menu on macOS, or the LayoutLynx menu on Windows/Linux):
+Configure your LLM provider via **AI Settings...** (in the Help menu):
 
 Alibaba, Anthropic, Cerebras, DeepSeek, Generic (YAML-configured), Generic OpenAI API, Google, Groq, Meta, Mistral, Moonshot AI, Ollama (local), OpenAI, Perplexity, xAI
 
@@ -79,7 +79,7 @@ Or run the shaded JAR directly:
 ```bash
 java --enable-native-access=ALL-UNNAMED \
      --add-modules=javafx.controls,javafx.web,javafx.swing \
-     -jar app/target/LayoutLynx-1.5.0.jar
+     -jar app/target/LayoutLynx-1.6.0.jar
 ```
 
 ## Demo
