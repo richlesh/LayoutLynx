@@ -7,12 +7,12 @@
     <parent>
         <groupId>com.glowingcat</groupId>
         <artifactId>LayoutLynx-parent</artifactId>
-        <version>1.4.0</version>
+        <version>1.5.0</version>
     </parent>
 
     <groupId>com.glowingcat</groupId>
     <artifactId>aichat</artifactId>
-    <version>1.13.0</version>
+    <version>1.13.1</version>
     <packaging>jar</packaging>
 
     <name>AI Chat Module</name>
