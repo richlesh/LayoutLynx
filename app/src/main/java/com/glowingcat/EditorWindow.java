@@ -61,6 +61,8 @@ public class EditorWindow {
     private JToggleButton previewToggle;
     private JToggleButton aiToggle;
     private JToggleButton hiddenCharsToggle;
+    private JToggleButton wordWrapToggle;
+    private boolean wordWrapEnabled = false;
     private JToggleButton darkModeToggle;
     private boolean previewVisible = true;
     private boolean aiVisible = true;
@@ -595,6 +597,50 @@ public class EditorWindow {
         JPanel togglePanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
         togglePanel.setOpaque(false);
 
+        // Word wrap toggle button
+        wordWrapToggle = new JToggleButton();
+        wordWrapToggle.setUI(new javax.swing.plaf.basic.BasicToggleButtonUI());
+        wordWrapToggle.setToolTipText("Word Wrap");
+        wordWrapToggle.setIcon(new Icon() {
+            @Override public void paintIcon(Component c, Graphics g, int x, int y) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(c.getForeground());
+                g2.setStroke(new BasicStroke(1.5f));
+                // Three horizontal lines with a wrap arrow on the last
+                g2.drawLine(x + 3, y + 5, x + 17, y + 5);
+                g2.drawLine(x + 3, y + 10, x + 17, y + 10);
+                g2.drawLine(x + 3, y + 15, x + 17, y + 15);
+                // Wrap arrow curving back
+                g2.drawArc(x + 13, y + 10, 8, 10, 270, 180);
+                // Arrow head
+                g2.drawLine(x + 13, y + 20, x + 15, y + 18);
+                g2.drawLine(x + 13, y + 20, x + 15, y + 22);
+                g2.dispose();
+            }
+            @Override public int getIconWidth() { return 20; }
+            @Override public int getIconHeight() { return 20; }
+        });
+        wordWrapToggle.setSelected(wordWrapEnabled);
+        wordWrapToggle.setFocusPainted(false);
+        wordWrapToggle.setBorderPainted(false);
+        wordWrapToggle.setContentAreaFilled(wordWrapEnabled);
+        wordWrapToggle.setOpaque(wordWrapEnabled);
+        if (wordWrapEnabled) wordWrapToggle.setBackground(preferences.getButtonHighlightColorObj());
+        wordWrapToggle.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        wordWrapToggle.setPreferredSize(new Dimension(28, 28));
+        wordWrapToggle.addActionListener(e -> {
+            wordWrapEnabled = wordWrapToggle.isSelected();
+            wordWrapToggle.setBackground(wordWrapEnabled ? preferences.getButtonHighlightColorObj() : null);
+            wordWrapToggle.setContentAreaFilled(wordWrapEnabled);
+            wordWrapToggle.setOpaque(wordWrapEnabled);
+            // Apply to all open tabs
+            for (TabInfo tab : openTabs.values()) {
+                applyWordWrap(tab.textArea);
+            }
+        });
+        togglePanel.add(wordWrapToggle);
+
         // Hidden characters toggle button
         ImageIcon hiddenCharsIcon = null;
         var hiddenCharsUrl = getClass().getClassLoader().getResource("hidden_chars.png");
@@ -641,6 +687,50 @@ public class EditorWindow {
         previewToggle.setUI(new javax.swing.plaf.basic.BasicToggleButtonUI());
         previewToggle.addActionListener(e -> togglePreview());
         togglePanel.add(previewToggle);
+
+        // Reload button (circular arrow icon drawn programmatically): reloads all project documents
+        JButton reloadButton = new JButton();
+        reloadButton.setUI(new javax.swing.plaf.basic.BasicButtonUI());
+        reloadButton.setToolTipText("Reload All Documents");
+        reloadButton.setFocusPainted(false);
+        reloadButton.setBorderPainted(false);
+        reloadButton.setContentAreaFilled(false);
+        reloadButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        reloadButton.setPreferredSize(new Dimension(28, 28));
+        reloadButton.setIcon(new Icon() {
+            @Override public void paintIcon(Component c, Graphics g, int x, int y) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(c.getForeground());
+                g2.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                // Draw circular arc (270 degrees)
+                int cx = x + 10, cy = y + 10, r = 6;
+                g2.drawArc(cx - r, cy - r, r * 2, r * 2, 60, 270);
+                // Draw arrowhead at the end of the arc (top-right area)
+                int ax = cx + (int)(r * Math.cos(Math.toRadians(60)));
+                int ay = cy - (int)(r * Math.sin(Math.toRadians(60)));
+                g2.drawLine(ax + 2, ay + 1, ax - 3, ay + 2);
+                g2.drawLine(ax + 2, ay + 1, ax + 0, ay - 3);
+                g2.dispose();
+            }
+            @Override public int getIconWidth() { return 20; }
+            @Override public int getIconHeight() { return 20; }
+        });
+        reloadButton.addActionListener(e -> {
+            // Briefly highlight while reloading
+            reloadButton.setContentAreaFilled(true);
+            reloadButton.setOpaque(true);
+            reloadButton.setBackground(preferences.getButtonHighlightColorObj());
+            reloadAllDocuments();
+            javax.swing.Timer unhighlight = new javax.swing.Timer(300, ev -> {
+                reloadButton.setContentAreaFilled(false);
+                reloadButton.setOpaque(false);
+                reloadButton.repaint();
+            });
+            unhighlight.setRepeats(false);
+            unhighlight.start();
+        });
+        togglePanel.add(reloadButton);
 
         // AI toggle button
         ImageIcon aiIconFull = null;
@@ -722,6 +812,12 @@ public class EditorWindow {
                 super.getTreeCellRendererComponent(tree, value, sel, expanded, leaf, row, hasFocus);
                 // Always use the leaf (document) icon regardless of whether the node has children
                 setIcon(getLeafIcon());
+                // Bullet before files with unsaved changes (skip the "Local (inline styles)" node)
+                Object userObject = value instanceof DefaultMutableTreeNode n ? n.getUserObject() : null;
+                if (userObject instanceof FileNodeData data && data.file != null
+                        && data.displayName.equals(data.file.getName()) && isFileDirty(data.file)) {
+                    setText(DIRTY_MARK + data.displayName);
+                }
                 return this;
             }
         };
@@ -963,8 +1059,14 @@ public class EditorWindow {
         return tab != null ? tab.textArea : null;
     }
 
+    private void applyWordWrap(RSyntaxTextArea textArea) {
+        textArea.setLineWrap(wordWrapEnabled);
+        textArea.setWrapStyleWord(wordWrapEnabled);
+    }
+
     private void createNewTab(String title, String syntaxStyle, File file) {
         RSyntaxTextArea textArea = new RSyntaxTextArea(25, 80);
+        applyWordWrap(textArea);
         textArea.setSyntaxEditingStyle(syntaxStyle);
         textArea.setCodeFoldingEnabled(true);
         textArea.setAntiAliasingEnabled(true);
@@ -1044,6 +1146,7 @@ public class EditorWindow {
         }
 
         RSyntaxTextArea textArea = new RSyntaxTextArea(25, 80);
+        applyWordWrap(textArea);
         textArea.setSyntaxEditingStyle(syntaxStyle);
         textArea.setCodeFoldingEnabled(true);
         textArea.setAntiAliasingEnabled(true);
@@ -1333,19 +1436,33 @@ public class EditorWindow {
         return literal.length();
     }
 
-    private void onTabContentChanged(TabInfo tab) {
-        if (!tab.dirty) {
-            tab.dirty = true;
-            // Mark tab title with asterisk
+    /** Prefix shown before the names of files with unsaved changes. */
+    private static final String DIRTY_MARK = "\u2022 ";
+
+    /** Refreshes the bullet on editor tab titles and in the project tree for unsaved files. */
+    private void updateDirtyIndicators() {
+        for (TabInfo tab : openTabs.values()) {
+            if (tab.file == null) continue;
             for (int i = 0; i < editorTabs.getTabCount(); i++) {
                 if (editorTabs.getComponentAt(i) == tab.tabComponent) {
-                    String title = editorTabs.getTitleAt(i);
-                    if (!title.startsWith("*")) {
-                        editorTabs.setTitleAt(i, "*" + title);
-                    }
+                    String title = (tab.dirty ? DIRTY_MARK : "") + tab.file.getName();
+                    if (!title.equals(editorTabs.getTitleAt(i))) editorTabs.setTitleAt(i, title);
                     break;
                 }
             }
+        }
+        fileTree.repaint();
+    }
+
+    private boolean isFileDirty(File file) {
+        TabInfo tab = file != null ? openTabs.get(file) : null;
+        return tab != null && tab.dirty;
+    }
+
+    private void onTabContentChanged(TabInfo tab) {
+        if (!tab.dirty) {
+            tab.dirty = true;
+            updateDirtyIndicators();
         }
         // Only live-reload preview for HTML changes, not CSS
         if (tab.file != null && tab.file.equals(htmlFile)) {
@@ -1361,21 +1478,38 @@ public class EditorWindow {
         new EditorWindow();
     }
 
+    /**
+     * True while an Open is in progress, and for a short grace period afterwards. A duplicate
+     * Open action (queued while the dialog was up, or while a new window was being built) is
+     * dispatched only after openFile() returns, so the flag must outlive the call. It is static
+     * because the duplicate can be delivered to a different window's menu.
+     */
+    private static boolean openInProgress;
+
     private void openFile() {
-        FileDialog fd = new FileDialog(frame, "Open HTML File", FileDialog.LOAD);
-        fd.setFilenameFilter((dir, name) -> {
-            String lower = name.toLowerCase();
-            return lower.endsWith(".html") || lower.endsWith(".htm");
-        });
-        fd.setVisible(true);
-        if (fd.getFile() != null) {
-            File file = new File(fd.getDirectory(), fd.getFile());
-            // If this window already has an HTML file open, open in a new window
-            if (htmlFile != null) {
-                openFileInWindow(file);
-            } else {
-                openHtmlFile(file);
+        if (openInProgress) return;
+        openInProgress = true;
+        try {
+            FileDialog fd = new FileDialog(frame, "Open HTML File", FileDialog.LOAD);
+            fd.setFilenameFilter((dir, name) -> {
+                String lower = name.toLowerCase();
+                return lower.endsWith(".html") || lower.endsWith(".htm");
+            });
+            fd.setVisible(true);
+            if (fd.getFile() != null) {
+                File file = new File(fd.getDirectory(), fd.getFile());
+                // If this window already has an HTML file open, open in a new window
+                if (htmlFile != null) {
+                    openFileInWindow(file);
+                } else {
+                    openHtmlFile(file);
+                }
             }
+        } finally {
+            // Release after any already-queued duplicate events have been dispatched and ignored
+            javax.swing.Timer release = new javax.swing.Timer(500, ev -> openInProgress = false);
+            release.setRepeats(false);
+            release.start();
         }
     }
 
@@ -1403,6 +1537,15 @@ public class EditorWindow {
         // Add "Local" node first (most recently applied / highest specificity)
         DefaultMutableTreeNode localNode = new DefaultMutableTreeNode(new FileNodeData("Local (inline styles)", file));
         rootNode.add(localNode);
+        // @import rules inside <style> blocks in the HTML are children of the Local node
+        List<File> inlineImports = parseInlineStyleImports(file);
+        java.util.Set<String> inlineVisited = new java.util.HashSet<>();
+        for (int i = inlineImports.size() - 1; i >= 0; i--) {
+            File imported = inlineImports.get(i);
+            DefaultMutableTreeNode importNode = new DefaultMutableTreeNode(new FileNodeData(imported.getName(), imported));
+            localNode.add(importNode);
+            addCssImportNodes(importNode, imported, inlineVisited);
+        }
 
         // Add CSS files in reverse order (last linked = applied later = higher priority)
         for (int i = cssFiles.size() - 1; i >= 0; i--) {
@@ -1422,6 +1565,9 @@ public class EditorWindow {
         // Open each CSS file and its @imports in tabs
         java.util.Set<String> openedCss = new java.util.HashSet<>();
         for (File css : cssFiles) {
+            openCssAndImports(css, openedCss);
+        }
+        for (File css : inlineImports) {
             openCssAndImports(css, openedCss);
         }
 
@@ -1499,27 +1645,91 @@ public class EditorWindow {
      * Supports: @import url("file.css"), @import url('file.css'), @import "file.css", @import 'file.css'
      */
     private List<File> parseCssImports(File cssFile) {
-        List<File> imports = new ArrayList<>();
         try {
             String content = Files.readString(cssFile.toPath(), StandardCharsets.UTF_8);
-            // Match @import url("...") or @import url('...') or @import "..." or @import '...'
-            Pattern pattern = Pattern.compile(
-                "@import\\s+(?:url\\s*\\(\\s*[\"']?([^\"')]+)[\"']?\\s*\\)|[\"']([^\"']+)[\"'])",
-                Pattern.CASE_INSENSITIVE);
-            Matcher matcher = pattern.matcher(content);
-            while (matcher.find()) {
-                String path = matcher.group(1) != null ? matcher.group(1) : matcher.group(2);
-                if (path != null && !path.startsWith("http://") && !path.startsWith("https://")) {
-                    File importedFile = new File(cssFile.getParentFile(), path);
-                    if (importedFile.exists()) {
-                        imports.add(importedFile);
-                    }
-                }
+            return findImportedFiles(content, cssFile.getParentFile());
+        } catch (IOException e) {
+            return new ArrayList<>(); // Best effort
+        }
+    }
+
+    /**
+     * Finds @import rules inside the HTML file's &lt;style&gt; blocks and returns the
+     * referenced local files, resolved relative to the HTML file's directory.
+     */
+    private List<File> parseInlineStyleImports(File htmlFile) {
+        List<File> imports = new ArrayList<>();
+        try {
+            String content = Files.readString(htmlFile.toPath(), StandardCharsets.UTF_8);
+            Matcher styleMatcher = Pattern.compile("<style\\b[^>]*>(.*?)</style\\s*>",
+                    Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(content);
+            while (styleMatcher.find()) {
+                imports.addAll(findImportedFiles(styleMatcher.group(1), htmlFile.getParentFile()));
             }
         } catch (IOException e) {
             // Best effort
         }
         return imports;
+    }
+
+    /** Returns existing local files referenced by @import rules in the given CSS text. */
+    private List<File> findImportedFiles(String css, File baseDir) {
+        List<File> imports = new ArrayList<>();
+        // Match @import url("...") or @import url('...') or @import "..." or @import '...'
+        Matcher matcher = Pattern.compile(
+            "@import\\s+(?:url\\s*\\(\\s*[\"']?([^\"')]+)[\"']?\\s*\\)|[\"']([^\"']+)[\"'])",
+            Pattern.CASE_INSENSITIVE).matcher(css);
+        while (matcher.find()) {
+            String path = matcher.group(1) != null ? matcher.group(1) : matcher.group(2);
+            if (path != null && !path.startsWith("http://") && !path.startsWith("https://")) {
+                File importedFile = new File(baseDir, path.replaceAll("\\?.*$", ""));
+                if (importedFile.exists()) {
+                    imports.add(importedFile);
+                }
+            }
+        }
+        return imports;
+    }
+
+    /**
+     * Reloads every document in the project from disk: the HTML file, its stylesheets
+     * (including @imports) and any other open tabs. Asks before discarding unsaved edits.
+     */
+    private void reloadAllDocuments() {
+        if (htmlFile == null) return;
+
+        StringBuilder unsaved = new StringBuilder();
+        for (TabInfo tab : openTabs.values()) {
+            if (tab.dirty) {
+                unsaved.append("\n  \u2022 ").append(tab.file != null ? tab.file.getName() : "Untitled");
+            }
+        }
+        if (unsaved.length() > 0) {
+            int choice = JOptionPane.showConfirmDialog(frame,
+                    "These files have unsaved changes:" + unsaved
+                        + "\n\nAre you sure you want to reload? Your unsaved changes will be lost.",
+                    "Reload All Documents", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+            if (choice != JOptionPane.YES_OPTION) return;
+        }
+
+        // Remember what is open so extra tabs and the selection survive the reload
+        List<File> previouslyOpen = new ArrayList<>(openTabs.keySet());
+        TabInfo active = getActiveTab();
+        File activeFile = active != null ? active.file : null;
+
+        openHtmlFile(htmlFile);
+
+        for (File f : previouslyOpen) {
+            if (f.isFile() && !openTabs.containsKey(f)) openFileInTab(f);
+        }
+        TabInfo restore = activeFile != null ? openTabs.get(activeFile) : null;
+        if (restore != null) {
+            SwingUtilities.invokeLater(() -> editorTabs.setSelectedComponent(restore.tabComponent));
+        }
+
+        // Every tab was just re-read from disk above; re-display the preview with
+        // cache-busted stylesheet URLs so the WebView doesn't reuse stale cached CSS.
+        forcePreviewReload();
     }
 
     private void saveFile() {
@@ -1541,13 +1751,7 @@ public class EditorWindow {
             File file = new File(fd.getDirectory(), fd.getFile());
             writeFile(tab, file);
             tab.file = file;
-            // Update tab title
-            for (int i = 0; i < editorTabs.getTabCount(); i++) {
-                if (editorTabs.getComponentAt(i) == tab.tabComponent) {
-                    editorTabs.setTitleAt(i, file.getName());
-                    break;
-                }
-            }
+            updateDirtyIndicators();
         }
     }
 
@@ -1560,16 +1764,7 @@ public class EditorWindow {
             Files.writeString(file.toPath(), content, StandardCharsets.UTF_8);
             tab.dirty = false;
             tab.lastModifiedOnDisk = file.lastModified();
-            // Remove asterisk from tab title
-            for (int i = 0; i < editorTabs.getTabCount(); i++) {
-                if (editorTabs.getComponentAt(i) == tab.tabComponent) {
-                    String title = editorTabs.getTitleAt(i);
-                    if (title.startsWith("*")) {
-                        editorTabs.setTitleAt(i, title.substring(1));
-                    }
-                    break;
-                }
-            }
+            updateDirtyIndicators();
             // Force preview reload when saving CSS files
             String name = file.getName().toLowerCase();
             if (name.endsWith(".css")) {
