@@ -326,6 +326,10 @@ public class EditorWindow {
         tidyItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_T, shortcutMask | KeyEvent.SHIFT_DOWN_MASK));
         tidyItem.addActionListener(e -> tidyDocument());
         editMenu.add(tidyItem);
+        JMenuItem checkSyntaxItem = new JMenuItem("Check Syntax");
+        checkSyntaxItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_C, shortcutMask | KeyEvent.SHIFT_DOWN_MASK));
+        checkSyntaxItem.addActionListener(e -> checkSyntax());
+        editMenu.add(checkSyntaxItem);
         menuBar.add(editMenu);
 
         // --- Search menu ---
@@ -550,6 +554,128 @@ public class EditorWindow {
         addPropertyItem(transformProps, "transition", "transition: all 0.3s ease;");
         addPropertyItem(transformProps, "animation", "animation: name 1s ease infinite;");
         cssMenu.add(transformProps);
+
+        cssMenu.addSeparator();
+        JMenuItem toggleImportantItem = new JMenuItem("Toggle !important");
+        toggleImportantItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_1,
+                Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx() | KeyEvent.SHIFT_DOWN_MASK));
+        toggleImportantItem.addActionListener(e -> toggleImportant());
+        cssMenu.add(toggleImportantItem);
+    }
+
+    private static final Pattern IMPORTANT_SUFFIX = Pattern.compile("\\s*!\\s*important\\s*$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern DECLARATION = Pattern.compile("\\s*(--[\\w-]+|-?[A-Za-z_][\\w-]*)\\s*:(?!:)[\\s\\S]*\\S[\\s\\S]*");
+    private static final Pattern STYLE_ATTRIBUTE = Pattern.compile("\\bstyle\\s*=\\s*(\"([^\"]*)\"|'([^']*)')", Pattern.CASE_INSENSITIVE);
+    private static final Pattern STYLE_BLOCK = Pattern.compile("<style\\b[^>]*>([\\s\\S]*?)</style\\s*>", Pattern.CASE_INSENSITIVE);
+
+    /**
+     * Adds !important to each selected CSS declaration that lacks it and removes it from
+     * each one that has it. With no selection, toggles the declaration at the caret.
+     * Works in CSS files, HTML &lt;style&gt; blocks and style="..." attributes. The whole
+     * change is a single undoable edit.
+     */
+    private void toggleImportant() {
+        TabInfo tab = getActiveTab();
+        if (tab == null) return;
+        RSyntaxTextArea area = tab.textArea;
+        String text = area.getText();
+        int selStart = area.getSelectionStart();
+        int selEnd = area.getSelectionEnd();
+        boolean caretOnly = selStart == selEnd;
+
+        // The CSS region to work in: the whole file, or the <style> block / style attribute
+        // in an HTML file that contains the selection
+        int regionStart = -1, regionEnd = -1;
+        if (SyntaxConstants.SYNTAX_STYLE_HTML.equals(area.getSyntaxEditingStyle())) {
+            for (Pattern p : new Pattern[]{STYLE_BLOCK, STYLE_ATTRIBUTE}) {
+                Matcher m = p.matcher(text);
+                while (m.find()) {
+                    int g = p == STYLE_BLOCK ? 1 : (m.group(2) != null ? 2 : 3);
+                    if (m.start(g) <= selStart && selEnd <= m.end(g)) {
+                        regionStart = m.start(g);
+                        regionEnd = m.end(g);
+                        break;
+                    }
+                }
+                if (regionStart >= 0) break;
+            }
+        } else {
+            regionStart = 0;
+            regionEnd = text.length();
+        }
+        if (regionStart < 0) {
+            Toolkit.getDefaultToolkit().beep();
+            return;
+        }
+
+        // Split the region into segments at ';' '{' '}' outside comments, strings and parentheses.
+        // Each segment is {start, end, terminator}; a segment ending at '{' is a selector.
+        List<int[]> segments = new ArrayList<>();
+        int segStart = regionStart;
+        int depth = 0;
+        for (int i = regionStart; i < regionEnd; i++) {
+            char c = text.charAt(i);
+            if (c == '/' && i + 1 < regionEnd && text.charAt(i + 1) == '*') {
+                int close = text.indexOf("*/", i + 2);
+                i = (close < 0 || close + 2 > regionEnd) ? regionEnd : close + 1;
+                continue;
+            }
+            if (c == '"' || c == '\'') {
+                int close = text.indexOf(c, i + 1);
+                if (close > 0 && close < regionEnd) i = close;
+                continue;
+            }
+            if (c == '\\') { i++; continue; }
+            if (c == '(') { depth++; continue; }
+            if (c == ')') { depth = Math.max(0, depth - 1); continue; }
+            if (depth == 0 && (c == ';' || c == '{' || c == '}')) {
+                segments.add(new int[]{segStart, i, c});
+                segStart = i + 1;
+            }
+        }
+        segments.add(new int[]{segStart, regionEnd, 0});
+
+        // Pick the declarations the selection (or caret) touches
+        List<int[]> targets = new ArrayList<>();
+        for (int[] seg : segments) {
+            if (seg[2] == '{') continue;
+            String segment = text.substring(seg[0], seg[1]);
+            if (!DECLARATION.matcher(segment).matches()) continue;
+            int ts = seg[0];
+            while (ts < seg[1] && Character.isWhitespace(text.charAt(ts))) ts++;
+            int te = seg[1];
+            while (te > ts && Character.isWhitespace(text.charAt(te - 1))) te--;
+            boolean hit = caretOnly ? (seg[0] <= selStart && selStart <= seg[1]) : (ts < selEnd && te > selStart);
+            if (hit) targets.add(new int[]{ts, te});
+        }
+        if (targets.isEmpty()) {
+            Toolkit.getDefaultToolkit().beep();
+            return;
+        }
+
+        // Apply from last to first so earlier offsets stay valid; one undoable edit
+        int firstStart = targets.get(0)[0];
+        int lastEnd = targets.get(targets.size() - 1)[1];
+        int delta = 0;
+        area.beginAtomicEdit();
+        try {
+            for (int k = targets.size() - 1; k >= 0; k--) {
+                int[] t = targets.get(k);
+                String decl = text.substring(t[0], t[1]);
+                Matcher important = IMPORTANT_SUFFIX.matcher(decl);
+                String replacement = important.find() ? decl.substring(0, important.start()) : decl + " !important";
+                area.replaceRange(replacement, t[0], t[1]);
+                delta += replacement.length() - decl.length();
+            }
+        } finally {
+            area.endAtomicEdit();
+        }
+        if (caretOnly) {
+            area.setCaretPosition(Math.min(selStart, lastEnd + delta));
+        } else {
+            area.select(Math.min(selStart, firstStart), Math.max(selEnd, lastEnd) + delta);
+        }
+        area.requestFocusInWindow();
     }
 
     private void addPropertyItem(JMenu menu, String name, String value) {
@@ -2211,6 +2337,119 @@ public class EditorWindow {
             tab.textArea.setText(converted);
             tab.textArea.setCaretPosition(Math.min(caret, converted.length()));
         }
+    }
+
+    /**
+     * Checks the syntax of the focused CSS or HTML tab and shows the problems found.
+     * Structural checks run first; property names, values and selectors are then
+     * validated against the preview's browser engine and reported as warnings.
+     */
+    private void checkSyntax() {
+        TabInfo tab = getActiveTab();
+        if (tab == null) return;
+        String text = tab.textArea.getText();
+        String syntax = tab.textArea.getSyntaxEditingStyle();
+        boolean isCss = SyntaxConstants.SYNTAX_STYLE_CSS.equals(syntax);
+        boolean isHtml = SyntaxConstants.SYNTAX_STYLE_HTML.equals(syntax);
+        String name = tab.file != null ? tab.file.getName() : "Untitled";
+        if (!isCss && !isHtml) {
+            JOptionPane.showMessageDialog(frame, "Check Syntax works on CSS and HTML documents.",
+                    "Check Syntax", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+
+        SyntaxChecker.Result result = isCss ? SyntaxChecker.checkCss(text) : SyntaxChecker.checkHtml(text);
+
+        List<String[]> decls = new ArrayList<>();
+        for (SyntaxChecker.Declaration d : result.declarations) decls.add(new String[]{d.property(), d.value()});
+        List<String> sels = new ArrayList<>();
+        for (SyntaxChecker.Selector sel : result.selectors) sels.add(sel.text());
+
+        previewPanel.validateCss(decls, sels, (declResults, selResults) -> {
+            if (declResults != null) {
+                for (int k = 0; k < declResults.length; k++) {
+                    SyntaxChecker.Declaration d = result.declarations.get(k);
+                    if (declResults[k] == 2) {
+                        result.warning(d.offset(), "Unknown property '" + d.property() + "'");
+                    } else if (declResults[k] == 1) {
+                        result.warning(d.offset(), "Invalid value for '" + d.property() + "': " + d.value());
+                    }
+                }
+            }
+            if (selResults != null) {
+                for (int k = 0; k < selResults.length; k++) {
+                    SyntaxChecker.Selector sel = result.selectors.get(k);
+                    if (selResults[k] == 1 && !sel.text().contains("&")) {
+                        result.warning(sel.offset(), "Invalid selector '" + sel.text() + "'");
+                    }
+                }
+            }
+            showSyntaxResults(tab, name, text, result.sortedIssues(), declResults != null);
+        });
+    }
+
+    private void showSyntaxResults(TabInfo tab, String name, String text,
+                                   List<SyntaxChecker.Issue> issues, boolean engineChecked) {
+        if (issues.isEmpty()) {
+            JOptionPane.showMessageDialog(frame, "No syntax problems found in " + name + "."
+                    + (engineChecked ? "" : "\n(Property and selector validation was unavailable.)"),
+                    "Check Syntax", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        long errors = issues.stream().filter(x -> x.severity() == SyntaxChecker.Severity.ERROR).count();
+        long warnings = issues.size() - errors;
+
+        DefaultListModel<String> model = new DefaultListModel<>();
+        for (SyntaxChecker.Issue issue : issues) {
+            model.addElement(String.format("Line %d, Col %d   %s: %s",
+                    SyntaxChecker.lineNumber(text, issue.offset()),
+                    SyntaxChecker.columnNumber(text, issue.offset()),
+                    issue.severity() == SyntaxChecker.Severity.ERROR ? "Error" : "Warning",
+                    issue.message()));
+        }
+        JList<String> list = new JList<>(model);
+        list.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+        list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        list.setCellRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> l, Object value, int index,
+                                                          boolean selected, boolean focus) {
+                super.getListCellRendererComponent(l, value, index, selected, focus);
+                if (!selected && issues.get(index).severity() == SyntaxChecker.Severity.ERROR) {
+                    setForeground(preferences.isDarkMode() ? new Color(255, 120, 120) : new Color(190, 0, 0));
+                }
+                return this;
+            }
+        });
+        // Selecting a problem moves the caret to it in the editor
+        list.addListSelectionListener(e -> {
+            if (e.getValueIsAdjusting()) return;
+            int idx = list.getSelectedIndex();
+            if (idx < 0 || !openTabs.containsValue(tab)) return;
+            editorTabs.setSelectedComponent(tab.tabComponent);
+            int offset = Math.min(issues.get(idx).offset(), tab.textArea.getDocument().getLength());
+            tab.textArea.setCaretPosition(offset);
+            try {
+                int line = tab.textArea.getLineOfOffset(offset);
+                tab.textArea.select(offset, tab.textArea.getLineEndOffset(line) - (line < tab.textArea.getLineCount() - 1 ? 1 : 0));
+            } catch (javax.swing.text.BadLocationException ex) {
+                // Leave the caret where it is
+            }
+            tab.textArea.requestFocusInWindow();
+        });
+
+        JDialog dialog = new JDialog(frame, "Check Syntax \u2014 " + name + " (" + errors + " error"
+                + (errors == 1 ? "" : "s") + ", " + warnings + " warning" + (warnings == 1 ? "" : "s") + ")", false);
+        JPanel content = new JPanel(new BorderLayout(0, 6));
+        content.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+        content.add(new JScrollPane(list), BorderLayout.CENTER);
+        if (!engineChecked) {
+            content.add(new JLabel("Property and selector validation was unavailable."), BorderLayout.SOUTH);
+        }
+        dialog.setContentPane(content);
+        dialog.setSize(760, 320);
+        dialog.setLocationRelativeTo(frame);
+        dialog.setVisible(true);
     }
 
     private void tidyDocument() {

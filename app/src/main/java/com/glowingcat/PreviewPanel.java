@@ -79,53 +79,100 @@ public class PreviewPanel extends JPanel {
     private static final String BUILD_SOURCE_MAP_JS =
         // Polyfill for Element.matches in older WebKit
         "  var matchesFn = Element.prototype.matches || Element.prototype.webkitMatchesSelector || Element.prototype.msMatchesSelector;" +
+        // declMap[prop] = declared value when it uses var(), e.g. "var(--muted)"
+        "  var declMap = {};" +
+        "  function fileOf(sheet) {" +
+        "    return (sheet.ownerNode && sheet.ownerNode.getAttribute && sheet.ownerNode.getAttribute('data-href'))" +
+        "      || (sheet.href ? sheet.href.replace(/[?#].*$/, '').replace(/.*\\//, '') : 'inline');" +
+        "  }" +
+        // Declared value of prop in a rule. WebKit lists a shorthand such as
+        // 'border: 1px solid var(--x)' as longhands with empty values, so fall back to
+        // the shorthand declaration found in cssText (longest matching name wins).
+        "  function declaredValue(style, prop) {" +
+        "    var v = style.getPropertyValue(prop);" +
+        "    if (v) return v;" +
+        "    var best = '', bestLen = 0;" +
+        "    var decls = (style.cssText || '').split(';');" +
+        "    for (var di = 0; di < decls.length; di++) {" +
+        "      var c = decls[di].indexOf(':');" +
+        "      if (c < 0) continue;" +
+        "      var n = decls[di].substring(0, c).trim().toLowerCase();" +
+        "      if ((prop === n || prop.indexOf(n + '-') === 0) && n.length > bestLen) {" +
+        "        best = decls[di].substring(c + 1).trim(); bestLen = n.length;" +
+        "      }" +
+        "    }" +
+        "    return best;" +
+        "  }" +
         // buildSourceMap(el) returns an object mapping property -> "file : selector"
         "  function buildSourceMap(el) {" +
         "    var map = {};" +
         "    var current = el;" +
-        "    while (current && current.nodeType === 1) {" +
-        // Walk stylesheets
-        "      for (var si = 0; si < document.styleSheets.length; si++) {" +
-        "        var sheet = document.styleSheets[si];" +
-        "        var href = (sheet.ownerNode && sheet.ownerNode.getAttribute('data-href')) || (sheet.href ? sheet.href.replace(/[?#].*$/, '').replace(/.*\\//, '') : 'inline');" +
-        "        var rules;" +
-        "        try { rules = sheet.cssRules || sheet.rules; } catch(e) { continue; }" +
-        "        if (!rules) continue;" +
-        "        for (var ri = 0; ri < rules.length; ri++) {" +
-        "          var rule = rules[ri];" +
-        "          if (!rule.selectorText) continue;" +
-        "          var doesMatch = false;" +
-        "          try { doesMatch = matchesFn.call(current, rule.selectorText); } catch(e) {}" +
-        "          if (!doesMatch) continue;" +
-        "          var style = rule.style;" +
-        "          var src = href + ' : ' + rule.selectorText;" +
-        "          for (var pi = 0; pi < style.length; pi++) {" +
-        "            var prop = style[pi];" +
-        "            if (current === el) {" +
+        // Walk a rule list in cascade order, descending into @import and matching @media/@supports
+        "    function walk(rules, href) {" +
+        "      if (!rules) return;" +
+        "      for (var ri = 0; ri < rules.length; ri++) {" +
+        "        var rule = rules[ri];" +
+        "        if (rule.type === 3) {" +
+        "          var sub = rule.styleSheet;" +
+        "          if (sub) { var subRules; try { subRules = sub.cssRules; } catch(e) {} walk(subRules, fileOf(sub)); }" +
+        "          continue;" +
+        "        }" +
+        "        if (!rule.selectorText) {" +
+        "          if (rule.cssRules) {" +
+        "            var ok = true;" +
+        "            if (rule.media && rule.media.mediaText) { try { ok = window.matchMedia(rule.media.mediaText).matches; } catch(e) {} }" +
+        "            if (ok) walk(rule.cssRules, href);" +
+        "          }" +
+        "          continue;" +
+        "        }" +
+        "        var doesMatch = false;" +
+        "        try { doesMatch = matchesFn.call(current, rule.selectorText); } catch(e) {}" +
+        "        if (!doesMatch) continue;" +
+        "        var style = rule.style;" +
+        "        var src = href + ' : ' + rule.selectorText;" +
+        "        for (var pi = 0; pi < style.length; pi++) {" +
+        "          var prop = style[pi];" +
+        "          var dv = declaredValue(style, prop);" +
+        "          var usesVar = dv.indexOf('var(') >= 0;" +
+        "          if (current === el) {" +
         // For target element: later rules overwrite (cascade)
-        "              map[prop] = src;" +
-        "            } else if (!map[prop]) {" +
+        "            map[prop] = src;" +
+        "            if (usesVar) declMap[prop] = dv; else delete declMap[prop];" +
+        "          } else if (!map[prop]) {" +
         // For ancestors: first (closest) ancestor wins
-        "              map[prop] = src + ' (inherited)';" +
-        "            }" +
+        "            map[prop] = src + ' (inherited)';" +
+        "            if (usesVar) declMap[prop] = dv;" +
         "          }" +
         "        }" +
+        "      }" +
+        "    }" +
+        "    while (current && current.nodeType === 1) {" +
+        "      for (var si = 0; si < document.styleSheets.length; si++) {" +
+        "        var sheet = document.styleSheets[si];" +
+        "        var rules;" +
+        "        try { rules = sheet.cssRules || sheet.rules; } catch(e) { continue; }" +
+        "        walk(rules, fileOf(sheet));" +
         "      }" +
         // Check inline styles (highest priority for target, first-come for ancestors)
         "      if (current.style && current.style.length > 0) {" +
         "        for (var ii = 0; ii < current.style.length; ii++) {" +
         "          var ip = current.style[ii];" +
+        "          var idv = declaredValue(current.style, ip);" +
         "          if (current === el) {" +
         "            map[ip] = 'inline style';" +
+        "            if (idv.indexOf('var(') >= 0) declMap[ip] = idv; else delete declMap[ip];" +
         "          } else if (!map[ip]) {" +
         "            map[ip] = 'inline style (inherited)';" +
+        "            if (idv.indexOf('var(') >= 0) declMap[ip] = idv;" +
         "          }" +
         "        }" +
         "      }" +
         "      current = current.parentElement;" +
         "    }" +
         "    return map;" +
-        "  }";
+        "  }" +
+        // Computed value, followed by the declared var() expression when one was used
+        "  function shown(name, val) { return declMap[name] ? val + '  \u2190 ' + declMap[name] : val; }";
 
     /**
      * JavaScript that retrieves ALL computed styles for the element at a given point,
@@ -148,7 +195,7 @@ public class PreviewPanel extends JPanel {
         "    var name = cs[i];" +
         "    var val = cs.getPropertyValue(name);" +
         "    var src = sourceMap[name] || 'browser default';" +
-        "    props.push(name + '\\t' + val + '\\t' + src);" +
+        "    props.push(name + '\\t' + shown(name, val) + '\\t' + src);" +
         "  }" +
         "  return selector + '\\n' + props.join('\\n');" +
         "})(%d, %d)";
@@ -187,7 +234,7 @@ public class PreviewPanel extends JPanel {
         "      var refVal = refCs.getPropertyValue(name);" +
         "      if (val !== refVal) {" +
         "        var src = sourceMap[name] || 'inherited';" +
-        "        props.push(name + '\\t' + val + '\\t' + src);" +
+        "        props.push(name + '\\t' + shown(name, val) + '\\t' + src);" +
         "      }" +
         "    }" +
         "    document.body.removeChild(iframe);" +
@@ -199,7 +246,7 @@ public class PreviewPanel extends JPanel {
         "      var val = cs.getPropertyValue(name);" +
         "      var src = sourceMap[name] || 'browser default';" +
         "      if (sourceMap[name]) {" +
-        "        props.push(name + '\\t' + val + '\\t' + src);" +
+        "        props.push(name + '\\t' + shown(name, val) + '\\t' + src);" +
         "      }" +
         "    }" +
         "  }" +
@@ -841,6 +888,79 @@ public class PreviewPanel extends JPanel {
             String relativePath = htmlBaseDir.toPath().relativize(cssFile.toPath()).toString();
             result.add(new CssFileContent(relativePath, ownRules));
         }
+    }
+
+    /**
+     * Validates CSS declarations and selectors against the preview's browser engine.
+     * Runs asynchronously on the JavaFX thread and delivers the result on the Swing thread.
+     * For each declaration the result holds 0 (valid), 1 (invalid value) or 2 (unknown property);
+     * for each selector, 0 (valid) or 1 (invalid). The callback receives null if the engine
+     * is unavailable.
+     */
+    public void validateCss(List<String[]> declarations, List<String> selectors,
+                            java.util.function.BiConsumer<int[], int[]> callback) {
+        StringBuilder js = new StringBuilder("(function(d,s){var r='';for(var i=0;i<d.length;i+=2){var v=0;"
+            + "try{if(!CSS.supports(d[i],d[i+1])){v=CSS.supports(d[i],'inherit')?1:2;}}catch(e){}r+=v;}"
+            + "r+='|';var f=document.createDocumentFragment();for(var j=0;j<s.length;j++){var ok=1;"
+            + "try{f.querySelector(s[j]);}catch(e){ok=0;}r+=ok?'0':'1';}return r;})([");
+        boolean first = true;
+        for (String[] decl : declarations) {
+            if (!first) js.append(',');
+            js.append(jsString(decl[0])).append(',').append(jsString(decl[1]));
+            first = false;
+        }
+        js.append("],[");
+        first = true;
+        for (String sel : selectors) {
+            if (!first) js.append(',');
+            js.append(jsString(sel));
+            first = false;
+        }
+        js.append("])");
+        String script = js.toString();
+
+        Platform.runLater(() -> {
+            int[] declResults = null, selResults = null;
+            try {
+                if (webEngine != null) {
+                    Object out = webEngine.executeScript(script);
+                    String[] parts = String.valueOf(out).split("\\|", -1);
+                    if (parts.length == 2 && parts[0].length() == declarations.size()
+                            && parts[1].length() == selectors.size()) {
+                        declResults = new int[declarations.size()];
+                        for (int k = 0; k < declResults.length; k++) declResults[k] = parts[0].charAt(k) - '0';
+                        selResults = new int[selectors.size()];
+                        for (int k = 0; k < selResults.length; k++) selResults[k] = parts[1].charAt(k) - '0';
+                    }
+                }
+            } catch (Exception e) {
+                declResults = null;
+                selResults = null;
+            }
+            final int[] dr = declResults, sr = selResults;
+            SwingUtilities.invokeLater(() -> callback.accept(dr, sr));
+        });
+    }
+
+    /** Encodes a Java string as a JavaScript string literal. */
+    private static String jsString(String value) {
+        StringBuilder sb = new StringBuilder("'");
+        for (char c : value.toCharArray()) {
+            switch (c) {
+                case '\\' -> sb.append("\\\\");
+                case '\'' -> sb.append("\\'");
+                case '\n' -> sb.append("\\n");
+                case '\r' -> sb.append("\\r");
+                case '\u2028' -> sb.append("\\u2028");
+                case '\u2029' -> sb.append("\\u2029");
+                case '<' -> sb.append("\\x3c");
+                default -> {
+                    if (c < 0x20) sb.append(String.format("\\x%02x", (int) c));
+                    else sb.append(c);
+                }
+            }
+        }
+        return sb.append('\'').toString();
     }
 
     /**
