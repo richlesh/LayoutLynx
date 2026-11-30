@@ -6,14 +6,20 @@ A lightweight HTML/CSS editor with a live preview pane, built for rapid front-en
 
 ## Features
 
-- **Tabbed Editor** — Edit HTML and CSS files side-by-side with syntax highlighting powered by RSyntaxTextArea
+- **Tabbed Editor** — Edit HTML (`.html`, `.htm`, `.shtml`) and CSS files side-by-side with syntax highlighting powered by RSyntaxTextArea. Opening an HTML file also opens every stylesheet it uses, from `<link>` tags and from `@import` rules in CSS files and `<style>` blocks.
+- **Unsaved-Change Markers** — A bullet (•) appears before the name of each modified, unsaved file in the editor tabs and the project list
 - **Live Preview** — Real-time HTML/CSS rendering via JavaFX WebView, updating as you type
-- **Computed Styles Inspector** — Click any element in the preview to see its non-default CSS properties; Alt/Option-click for the full computed style list. Each property shows the source file and selector that set it.
+- **Reload** — A toolbar button re-reads every project file from disk and refreshes the preview, asking first if any files have unsaved changes
+- **Computed Styles Inspector** — Click any element in the preview to see its non-default CSS properties; Alt/Option-click for the full computed style list. Each property shows the source file and selector that set it, including rules from `@import`ed stylesheets and matching `@media` blocks. Values set through CSS variables also show the declaration, e.g. `rgb(183, 199, 234) ← var(--muted)`.
 - **Color Swatch Gutter** — Visual color swatches appear next to CSS color values; click to open a color picker and edit inline
 - **CSS Specificity Tooltips** — Hover over selectors in CSS files to see their computed specificity
+- **Check Syntax** — **Edit ▸ Check Syntax** (⌘⇧C / Ctrl+Shift+C) checks the current CSS or HTML tab: unclosed braces, strings, comments and tags, mismatched end tags, missing semicolons and colons, duplicate attributes and ids. Property names, values and selectors are also validated against the preview's browser engine. Click a problem to jump to it.
+- **Toggle !important** — **CSS ▸ Toggle !important** (⌘⇧1 / Ctrl+Shift+1) adds `!important` to each selected declaration that lacks it and removes it from each one that has it, in CSS files, `<style>` blocks and `style` attributes
+- **Word Wrap** — Toolbar toggle to wrap long lines in all editor tabs
 - **Code Formatting** — Tidy HTML, CSS, and JavaScript using js-beautify (via GraalVM Polyglot)
 - **Find & Replace** — Full-featured find/replace with regex support and find-all results
 - **AI Chat Panel** — Integrated LLM assistant for code help (configurable vendor/model)
+- **Help Menu** — Online documentation, support, bug and feature request links, license purchase and entry, Check for Updates, AI Settings, and an AI Assistant toggle
 - **macOS Integration** — Native menu bar, file associations, About/Preferences handlers
 - **Cross-Platform** — Runs on macOS, Windows, and Linux
 
@@ -89,7 +95,7 @@ A sample project is included in the `demo/` directory with an `index.html` and m
 ## Tech Stack
 
 - **Java 21** — Application language
-- **JavaFX 24** — WebView for live preview, embedded browser engine
+- **JavaFX 21** — WebView for live preview, embedded browser engine
 - **Swing** — Primary UI framework (editor, dialogs, panels)
 - **RSyntaxTextArea 3.5** — Syntax highlighting, code folding, editor component
 - **GraalVM Polyglot 24.2** — JavaScript runtime for js-beautify code formatting
