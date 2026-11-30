@@ -1141,7 +1141,7 @@ public class EditorWindow {
         // Determine syntax style
         String syntaxStyle = SyntaxConstants.SYNTAX_STYLE_CSS;
         String name = file.getName().toLowerCase();
-        if (name.endsWith(".html") || name.endsWith(".htm")) {
+        if (name.endsWith(".html") || name.endsWith(".htm") || name.endsWith(".shtml")) {
             syntaxStyle = SyntaxConstants.SYNTAX_STYLE_HTML;
         }
 
@@ -1301,7 +1301,7 @@ public class EditorWindow {
             }
 
             // For HTML files, constrain search to within <style> blocks
-            boolean isHtml = targetFile.getName().toLowerCase().matches(".*\\.html?$");
+            boolean isHtml = targetFile.getName().toLowerCase().matches(".*\\.(html?|shtml)$");
 
             if (isHtml) {
                 // Find the selector only within <style>...</style> regions
@@ -1490,16 +1490,20 @@ public class EditorWindow {
         if (openInProgress) return;
         openInProgress = true;
         try {
-            FileDialog fd = new FileDialog(frame, "Open HTML File", FileDialog.LOAD);
+            FileDialog fd = new FileDialog(frame, "Open File", FileDialog.LOAD);
             fd.setFilenameFilter((dir, name) -> {
                 String lower = name.toLowerCase();
-                return lower.endsWith(".html") || lower.endsWith(".htm");
+                return lower.endsWith(".html") || lower.endsWith(".htm")
+                        || lower.endsWith(".shtml") || lower.endsWith(".css");
             });
             fd.setVisible(true);
             if (fd.getFile() != null) {
                 File file = new File(fd.getDirectory(), fd.getFile());
-                // If this window already has an HTML file open, open in a new window
-                if (htmlFile != null) {
+                if (file.getName().toLowerCase().endsWith(".css")) {
+                    // A stylesheet opens as a tab in this window
+                    openFileInTab(file);
+                } else if (htmlFile != null) {
+                    // If this window already has an HTML file open, open in a new window
                     openFileInWindow(file);
                 } else {
                     openHtmlFile(file);
