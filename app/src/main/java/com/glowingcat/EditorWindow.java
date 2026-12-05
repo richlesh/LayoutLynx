@@ -983,6 +983,11 @@ public class EditorWindow {
                     RSyntaxTextArea ta = getActiveTextArea();
                     return ta != null ? ta.getText() : "";
                 }
+                // The active tab's file; the AI chat's working folder follows its folder
+                @Override public String getFilepath() {
+                    TabInfo tab = getActiveTab();
+                    return tab != null && tab.file != null ? tab.file.getAbsolutePath() : null;
+                }
                 @Override public void setText(String text) {
                     RSyntaxTextArea ta = getActiveTextArea();
                     if (ta != null) {

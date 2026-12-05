@@ -19,6 +19,7 @@ A lightweight HTML/CSS editor with a live preview pane, built for rapid front-en
 - **Code Formatting** — Tidy HTML, CSS, and JavaScript using js-beautify (via GraalVM Polyglot)
 - **Find & Replace** — Full-featured find/replace with regex support and find-all results
 - **AI Chat Panel** — Integrated LLM assistant for code help (configurable vendor/model)
+- **AI Agent Tools** — The AI can search the web (Brave Search or Tavily), fetch web pages, read and write files, and run shell commands in a working folder you control, asking you before every write and command
 - **Help Menu** — Online documentation, support, bug and feature request links, license purchase and entry, Check for Updates, AI Settings, and an AI Assistant toggle
 - **macOS Integration** — Native menu bar, file associations, About/Preferences handlers
 - **Cross-Platform** — Runs on macOS, Windows, and Linux
@@ -44,6 +45,20 @@ Set the vendor, model name, and API key. For Ollama, no API key is needed (runs 
 
 AI connection settings are stored in `~/.config/glowingcat/ai-settings.json` and shared across Glowing Cat applications.
 
+### Agent Tools
+
+The AI can use tools to answer a request:
+
+- **Web search and web pages** — Search the web and fetch a page's text. Web search is set up in **AI Settings > Web Search**: choose Brave Search or Tavily, enter an API key, or click **Get API key...** to get one. Web search stays off until a key is entered. The providers are defined in the `searchProviders` section of `ai_vendors.yml`.
+- **Files** — List, read, and write files in the working folder.
+- **Shell commands** — Run a command in the working folder (120-second timeout).
+
+Writing a file and running a command always ask first, with a green **Allow**, a blue **Always** (allows that tool for the rest of the session), and a red **Deny** button. Each tool call appears in the chat as a card showing its arguments and result. Searching, fetching pages, and listing or reading files don't ask.
+
+The status pane at the bottom of the AI chat shows the **working folder** the tools are limited to. It starts as the open document's folder; click **Set Directory...** to choose another one for the session. Paths outside the folder are refused, including through `..` or symbolic links, and `~/.config/glowingcat`, `~/.ssh`, `~/.aws`, `~/.gnupg`, and keychains are always refused.
+
+Tools work with OpenAI-compatible vendors (including Ollama models that support tools, such as `gpt-oss` and `qwen3`) and Anthropic. For OpenAI, requests that may use tools go through the Responses API (`/v1/responses`), since OpenAI's reasoning models only accept tools there; another OpenAI-compatible vendor that rejects tools on Chat Completions the same way is switched to it automatically. With the Generic (YAML) vendor, or a model that doesn't support tools, the AI answers without them. A prompt stops after 25 tool rounds. The chat updates messages in place as the agent works, so the view doesn't flash or jump.
+
 ## Settings Files
 
 All settings are stored in `~/.config/glowingcat/`, shared with other Glowing Cat applications. The folder is readable only by your user account (`700`) and each file is `600`, because the AI settings and Generic vendor configuration can contain API keys.
@@ -51,7 +66,7 @@ All settings are stored in `~/.config/glowingcat/`, shared with other Glowing Ca
 | File | Purpose |
 |------|---------|
 | `layoutlynx-settings.json` | Editor settings, fonts, appearance, window state, recent files |
-| `ai-settings.json` | LLM vendor, model, API key, AI fonts, chat colors |
+| `ai-settings.json` | LLM vendor, model, API key, web search provider and API keys, AI fonts, chat colors |
 | `generic.yml` | Generic LLM vendor configuration |
 | `glowingcat-ai-*.md` | Last AI system prompt, prompt, and response (developer mode only, when running from an IDE) |
 
