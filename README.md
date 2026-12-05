@@ -42,7 +42,20 @@ Alibaba, Anthropic, Cerebras, DeepSeek, Generic (YAML-configured), Generic OpenA
 
 Set the vendor, model name, and API key. For Ollama, no API key is needed (runs locally on port 11434).
 
-AI connection settings are stored in `~/.glowingcat-ai-settings.json` and shared across Glowing Cat applications.
+AI connection settings are stored in `~/.config/glowingcat/ai-settings.json` and shared across Glowing Cat applications.
+
+## Settings Files
+
+All settings are stored in `~/.config/glowingcat/`, shared with other Glowing Cat applications. The folder is readable only by your user account (`700`) and each file is `600`, because the AI settings and Generic vendor configuration can contain API keys.
+
+| File | Purpose |
+|------|---------|
+| `layoutlynx-settings.json` | Editor settings, fonts, appearance, window state, recent files |
+| `ai-settings.json` | LLM vendor, model, API key, AI fonts, chat colors |
+| `generic.yml` | Generic LLM vendor configuration |
+| `glowingcat-ai-*.md` | Last AI system prompt, prompt, and response (developer mode only, when running from an IDE) |
+
+Older versions kept these files directly in the home folder (`~/.layoutlynx-settings.json`, `~/.glowingcat-ai-settings.json`, `~/.glowingcat-generic.yml`). They are moved to `~/.config/glowingcat/` automatically the first time they are used. Older builds will no longer see them after the move.
 
 ## Project Structure
 

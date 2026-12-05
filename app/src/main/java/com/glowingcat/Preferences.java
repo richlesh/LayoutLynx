@@ -6,7 +6,7 @@
  * Preferences.java
  *
  * Manages user preferences for the LayoutLynx application. Preferences are
- * persisted as a JSON file ({@code .layoutlynx-settings.json}) in the user's home directory.
+ * persisted as a JSON file ({@code layoutlynx-settings.json}) in {@code ~/.config/glowingcat/}.
  * Includes font family and font size settings for both the editor and preview panes.
  */
 package com.glowingcat;
@@ -21,17 +21,18 @@ import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 
 /**
  * Holds and persists user preferences for LayoutLynx.
  * <p>
- * Preferences are loaded from and saved to {@code ~/.layoutlynx-settings.json}.
+ * Preferences are loaded from and saved to {@code ~/.config/glowingcat/layoutlynx-settings.json}
+ * (owner-only, 600). A file left at the old {@code ~/.layoutlynx-settings.json} is moved there.
  * If the file does not exist or cannot be read, sensible defaults are used.
  */
 public class Preferences {
 
-    private static final String PREFS_FILENAME = ".layoutlynx-settings.json";
+    private static final String PREFS_FILENAME = "layoutlynx-settings.json";
+    private static final String LEGACY_PREFS_FILENAME = ".layoutlynx-settings.json";
 
     /** Font family for the code editor pane. */
     private String editorFontFamily = "Monospaced";
@@ -238,7 +239,7 @@ public class Preferences {
     public void setLicenseKey(String licenseKey) { this.licenseKey = licenseKey; }
 
     private static Path getPrefsPath() {
-        return Paths.get(System.getProperty("user.home"), PREFS_FILENAME);
+        return com.glowingcat.aichat.ConfigPaths.file(PREFS_FILENAME, LEGACY_PREFS_FILENAME);
     }
 
     public static Preferences load() {
@@ -260,7 +261,7 @@ public class Preferences {
     public void save() {
         Path path = getPrefsPath();
         Gson gson = new GsonBuilder().setPrettyPrinting().create();
-        try (Writer writer = Files.newBufferedWriter(path, StandardCharsets.UTF_8)) {
+        try (Writer writer = com.glowingcat.aichat.ConfigPaths.newWriter(path)) {
             gson.toJson(this, writer);
         } catch (IOException e) {
             // Silently fail - preferences are non-critical

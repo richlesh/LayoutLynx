@@ -2,7 +2,7 @@
  * highlight.js language definition for the Codegen language.
  *
  * Browser / WebView: load this file after highlight.js.  It registers the
- * language as "codegen" (alias "cg"), so a fenced block such as
+ * language as "codegen" (aliases "cg" and "src"), so a fenced block such as
  *
  *     ```codegen
  *     BeginProgram: HelloWorld
