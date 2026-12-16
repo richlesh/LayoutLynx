@@ -1,6 +1,6 @@
 ![app_icon_256](app/src/main/resources/app_icon_256.png)
 
-# LayoutLynx 1.7.0
+# LayoutLynx 1.8.0
 
 A lightweight HTML/CSS editor with a live preview pane, built for rapid front-end prototyping and learning.
 
@@ -74,7 +74,7 @@ All settings are stored in `~/.config/glowingcat/`, shared with other Glowing Ca
 | `layoutlynx-settings.json` | Editor settings, fonts, appearance, window state, recent files |
 | `ai-settings.json` | LLM vendor, model, API key, web search provider and API keys, AI fonts, chat colors |
 | `generic.yml` | Generic LLM vendor configuration |
-| `glowingcat-ai-*.md` | Last AI system prompt, prompt, and response (developer mode only, when running from an IDE) |
+| `glowingcat-ai-*.md` | Last AI system prompt, prompt, and response, rewritten after every AI request |
 
 Older versions kept these files directly in the home folder (`~/.layoutlynx-settings.json`, `~/.glowingcat-ai-settings.json`, `~/.glowingcat-generic.yml`). They are moved to `~/.config/glowingcat/` automatically the first time they are used. Older builds will no longer see them after the move.
 
@@ -119,7 +119,7 @@ Or run the shaded JAR directly:
 ```bash
 java --enable-native-access=ALL-UNNAMED \
      --add-modules=javafx.controls,javafx.web,javafx.swing \
-     -jar app/target/LayoutLynx-1.7.0.jar
+     -jar app/target/LayoutLynx-1.8.0.jar
 ```
 
 ## Demo
