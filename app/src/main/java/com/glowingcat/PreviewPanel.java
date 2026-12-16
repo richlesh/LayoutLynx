@@ -320,6 +320,7 @@ public class PreviewPanel extends JPanel {
             webEngine.getLoadWorker().stateProperty().addListener((obs, oldState, newState) -> {
                 if (newState == javafx.concurrent.Worker.State.SUCCEEDED) {
                     injectNoSelectStyle();
+                    restoreScroll();
                 }
             });
 
@@ -546,14 +547,102 @@ public class PreviewPanel extends JPanel {
         dialog.setVisible(true);
     }
 
+    /** Scroll position of the page being replaced, restored once the new page has loaded. */
+    private boolean hasPendingScroll;
+    private double pendingScrollX;
+    private double pendingScrollY;
+
+    /** Records the current scroll position before the page is reloaded (JavaFX thread). */
+    private void rememberScroll() {
+        // A load still in progress would report 0; keep the position captured before it started
+        if (hasPendingScroll || webEngine.getDocument() == null) return;
+        try {
+            Object result = webEngine.executeScript("window.pageXOffset + ',' + window.pageYOffset");
+            String[] parts = String.valueOf(result).split(",");
+            pendingScrollX = Double.parseDouble(parts[0]);
+            pendingScrollY = Double.parseDouble(parts[1]);
+            hasPendingScroll = pendingScrollX > 0 || pendingScrollY > 0;
+        } catch (RuntimeException e) {
+            hasPendingScroll = false;
+        }
+    }
+
+    /** Scrolls the freshly loaded page back to where it was (JavaFX thread). */
+    private void restoreScroll() {
+        if (!hasPendingScroll) return;
+        final String script = "window.scrollTo(" + pendingScrollX + "," + pendingScrollY + ")";
+        hasPendingScroll = false;
+        try {
+            webEngine.executeScript(script);
+        } catch (RuntimeException ignored) {
+            return;
+        }
+        // Layout (fonts, images) can still be settling; apply once more shortly after
+        javafx.animation.PauseTransition again = new javafx.animation.PauseTransition(javafx.util.Duration.millis(150));
+        again.setOnFinished(e -> {
+            try {
+                webEngine.executeScript(script);
+            } catch (RuntimeException ignored) {
+                // Page was replaced meanwhile
+            }
+        });
+        again.play();
+    }
+
+    /** "Use this font" choices: font-family list text to the single font shown in the preview. */
+    private final java.util.Map<String, String> fontOverrides = new java.util.LinkedHashMap<>();
+
+    public void setFontOverride(String list, String font) { fontOverrides.put(list, font); }
+    public void clearFontOverride(String list) { fontOverrides.remove(list); }
+    public boolean hasFontOverride(String list) { return fontOverrides.containsKey(list); }
+
     /**
      * Updates the preview with HTML content. Inlines external CSS files as
      * &lt;style&gt; elements with a data-href attribute so that stylesheet rules
      * are accessible via document.styleSheets.cssRules without cross-origin issues.
      */
     public void updateContent(File htmlFile, String htmlContent) {
-        // Perform all file I/O (CSS inlining, image embedding) on the calling thread
-        // BEFORE dispatching to the JavaFX thread.
+        // Snapshot UI state here (Swing thread); the heavy work runs on a background thread so
+        // typing is never blocked by CSS inlining, image embedding or regex passes over the page.
+        final boolean dark = darkMode;
+        final java.util.Map<String, String> overrides = new java.util.LinkedHashMap<>(fontOverrides);
+        final long seq = updateSeq.incrementAndGet();
+        updateExecutor.execute(() -> {
+            // A newer request is already queued: skip this one, only the latest page matters
+            if (seq != updateSeq.get()) return;
+            try {
+                buildAndLoad(htmlFile, htmlContent, dark, overrides);
+            } catch (RuntimeException e) {
+                // Don't leave the preview empty: show the page without the processing step
+                System.err.println("LayoutLynx: preview build failed: " + e);
+                e.printStackTrace();
+                Platform.runLater(() -> {
+                    if (webEngine == null) return;
+                    try {
+                        // Same file:// location as a normal build, so relative links still resolve
+                        File tempFile = new File(htmlFile.getParentFile(), ".layoutlynx-preview.html");
+                        java.nio.file.Files.writeString(tempFile.toPath(), htmlContent);
+                        webEngine.load(tempFile.toURI().toString());
+                    } catch (java.io.IOException | RuntimeException ex) {
+                        webEngine.loadContent(htmlContent, "text/html");
+                    }
+                });
+            }
+        });
+    }
+
+    private final java.util.concurrent.atomic.AtomicLong updateSeq = new java.util.concurrent.atomic.AtomicLong();
+    private final java.util.concurrent.ExecutorService updateExecutor =
+        java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, "LayoutLynx-preview-build");
+            t.setDaemon(true);
+            return t;
+        });
+
+    private void buildAndLoad(File htmlFile, String htmlContent, boolean darkMode,
+                              java.util.Map<String, String> fontOverrides) {
+        // Perform all file I/O (CSS inlining, image embedding) here, BEFORE
+        // dispatching to the JavaFX thread.
         String processed;
         if (htmlFile != null) {
             processed = inlineExternalStyles(htmlFile.getParentFile(), htmlContent);
@@ -565,6 +654,7 @@ public class PreviewPanel extends JPanel {
         } else {
             processed = htmlContent;
         }
+        processed = FontFamilyHelper.applyOverrides(processed, fontOverrides);
         // Inject dark-mode scrollbar/background CSS directly into the HTML so the
         // page renders with a dark background immediately, without waiting for the
         // SUCCEEDED callback (which would cause a brief white flash).
@@ -585,6 +675,7 @@ public class PreviewPanel extends JPanel {
 
         Platform.runLater(() -> {
             if (webEngine == null) return;
+            rememberScroll();
             if (finalHtmlFile != null) {
                 try {
                     // Write to temp file — elementFromPoint and getComputedStyle
@@ -814,6 +905,10 @@ public class PreviewPanel extends JPanel {
                         flattenImports(cssFile, baseDir, flattened, new java.util.HashSet<>());
                         StringBuilder replacement = new StringBuilder();
                         for (CssFileContent entry : flattened) {
+                            for (String[] remote : entry.remoteImports()) {
+                                replacement.append(nonBlockingLink(remote[0], remote[1]));
+                            }
+                            if (entry.content().trim().isEmpty()) continue;
                             replacement.append("<style data-href=\"")
                                 .append(entry.relativePath()).append("\">\n")
                                 .append(entry.content()).append("\n</style>\n");
@@ -837,8 +932,92 @@ public class PreviewPanel extends JPanel {
         "@import\\s+(?:url\\(\\s*[\"']?([^\"')]+)[\"']?\\s*\\)|[\"']([^\"']+)[\"'])\\s*;?",
         java.util.regex.Pattern.CASE_INSENSITIVE);
 
+    /**
+     * Returns the index just past the ';' that ends the at-rule starting at {@code from},
+     * skipping ';' inside quotes and parentheses. Stops before a '{' or at the end of the text.
+     */
+    private static int importStatementEnd(String css, int from) {
+        char quote = 0;
+        int depth = 0;
+        for (int i = from; i < css.length(); i++) {
+            char c = css.charAt(i);
+            if (quote != 0) {
+                if (c == '\\') i++;
+                else if (c == quote) quote = 0;
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == '(') {
+                depth++;
+            } else if (c == ')') {
+                if (depth > 0) depth--;
+            } else if (depth == 0 && c == ';') {
+                return i + 1;
+            } else if (depth == 0 && c == '{') {
+                return i;
+            }
+        }
+        return css.length();
+    }
+
+    private static boolean isRemoteUrl(String url) {
+        String u = url.strip().toLowerCase();
+        return u.startsWith("http:") || u.startsWith("https:") || u.startsWith("//");
+    }
+
+    private static final java.util.regex.Pattern CSS_URL_PATTERN = java.util.regex.Pattern.compile(
+        "url\\(\\s*([\"']?)([^\"')]+?)\\1\\s*\\)", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /**
+     * Stylesheets are inlined into a page in the HTML file's folder, so a relative url(...)
+     * (fonts in @font-face, background images) that was relative to the stylesheet's folder
+     * must be rewritten to be relative to the HTML file's folder.
+     */
+    static String rewriteRelativeUrls(String css, File cssDir, File htmlBaseDir) {
+        java.nio.file.Path cssPath = cssDir.toPath().toAbsolutePath().normalize();
+        java.nio.file.Path basePath = htmlBaseDir.toPath().toAbsolutePath().normalize();
+        if (cssPath.equals(basePath)) return css;
+        java.util.regex.Matcher m = CSS_URL_PATTERN.matcher(css);
+        StringBuilder sb = new StringBuilder();
+        while (m.find()) {
+            String quote = m.group(1);
+            String url = m.group(2).strip();
+            String replacement = m.group();
+            // Leave absolute, protocol, root-relative, data: and fragment URLs alone
+            if (!url.isEmpty() && !url.matches("(?i)^(?:[a-z][a-z0-9+.-]*:|//|/|#).*")) {
+                int suffixAt = url.indexOf('?') >= 0 ? url.indexOf('?') : url.indexOf('#');
+                String path = suffixAt >= 0 ? url.substring(0, suffixAt) : url;
+                String suffix = suffixAt >= 0 ? url.substring(suffixAt) : "";
+                try {
+                    java.nio.file.Path rel = basePath.relativize(cssPath.resolve(path).normalize());
+                    String relative = rel.toString().replace(File.separatorChar, '/') + suffix;
+                    String q = quote.isEmpty() && relative.matches(".*[\\s()].*") ? "\"" : quote;
+                    replacement = "url(" + q + relative + q + ")";
+                } catch (IllegalArgumentException e) {
+                    // Different roots (for example another drive): keep the original
+                }
+            }
+            m.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(replacement));
+        }
+        m.appendTail(sb);
+        return sb.toString();
+    }
+
     /** Holds a CSS file's content paired with its relative path for inlining. */
-    private record CssFileContent(String relativePath, String content) {}
+    private record CssFileContent(String relativePath, String content, List<String[]> remoteImports) {}
+
+    /**
+     * A stylesheet link that doesn't block rendering: it starts as media="print" (which the
+     * engine doesn't wait for) and switches to the real media once loaded.
+     */
+    private static String nonBlockingLink(String url, String media) {
+        String target = media.isEmpty() ? "all" : media;
+        return "<link rel=\"stylesheet\" href=\"" + escapeAttribute(url) + "\" media=\"print\""
+            + " onload=\"this.media='" + escapeAttribute(target).replace("'", "\\'") + "'\">\n";
+    }
+
+    private static String escapeAttribute(String s) {
+        return s.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;");
+    }
 
     /**
      * Recursively reads a CSS file and flattens @import directives. Each imported file
@@ -858,17 +1037,45 @@ public class PreviewPanel extends JPanel {
         // Find and process @import statements (they must appear before other rules)
         java.util.regex.Matcher importMatcher = CSS_IMPORT_PATTERN.matcher(content);
         StringBuilder ownContent = new StringBuilder();
+        List<String[]> remoteImports = new ArrayList<>();
         int lastEnd = 0;
 
-        while (importMatcher.find()) {
+        int pos = 0;
+        while (importMatcher.find(pos)) {
             // Only process @imports that appear before non-whitespace/comment content
-            String between = content.substring(lastEnd, importMatcher.start()).trim();
-            if (!between.isEmpty() && !between.startsWith("/*")) {
+            String between = content.substring(lastEnd, importMatcher.start())
+                .replaceAll("(?s)/\\*.*?\\*/", "")          // comments
+                .replaceAll("(?i)@charset\\s+[^;]*;", "")      // @charset
+                .trim();
+            if (!between.isEmpty()) {
                 // Past the @import section — stop processing imports
                 break;
             }
 
+            // Find where the statement really ends, as a browser would: the first ';' outside
+            // strings and parentheses (a ';' inside a quoted url does not count)
+            int statementEnd = importStatementEnd(content, importMatcher.start() + "@import".length());
             String importPath = importMatcher.group(1) != null ? importMatcher.group(1) : importMatcher.group(2);
+            String rest = content.substring(Math.min(importMatcher.end(), statementEnd), statementEnd).strip();
+            if (rest.endsWith(";")) rest = rest.substring(0, rest.length() - 1).strip();
+            lastEnd = statementEnd;
+            pos = statementEnd;
+
+            if (rest.toLowerCase().contains("@import") || rest.contains("{")) {
+                // Malformed, e.g. a missing ';' runs into the next @import. Browsers ignore
+                // the whole statement, so the preview does too.
+                System.err.println("LayoutLynx: ignoring malformed @import in " + cssFile.getName()
+                    + " (missing ';'?): " + content.substring(importMatcher.start(), statementEnd).strip());
+                continue;
+            }
+
+            if (isRemoteUrl(importPath)) {
+                // Web fonts and other remote stylesheets. They are loaded through a non-blocking
+                // <link> (see inlineExternalStyles): a render-blocking @import would leave the
+                // preview blank until the network answers, on every reload.
+                remoteImports.add(new String[] {importPath.strip(), rest});
+                continue;
+            }
             importPath = importPath.replaceAll("\\?.*$", "");
             File importedFile = new File(cssDir, importPath);
 
@@ -876,17 +1083,17 @@ public class PreviewPanel extends JPanel {
                 // Recursively flatten the imported file (added before this file's rules)
                 flattenImports(importedFile, htmlBaseDir, result, visited);
             }
-            lastEnd = importMatcher.end();
         }
 
         // The remaining content (after @imports are stripped) is this file's own rules
         String ownRules = content.substring(lastEnd);
         // Also strip any remaining @import lines that we processed
         ownRules = CSS_IMPORT_PATTERN.matcher(ownRules).replaceAll("");
-        if (!ownRules.trim().isEmpty()) {
+        ownRules = rewriteRelativeUrls(ownRules, cssDir, htmlBaseDir);
+        if (!ownRules.trim().isEmpty() || !remoteImports.isEmpty()) {
             // Compute relative path from the HTML base directory
             String relativePath = htmlBaseDir.toPath().relativize(cssFile.toPath()).toString();
-            result.add(new CssFileContent(relativePath, ownRules));
+            result.add(new CssFileContent(relativePath, ownRules, remoteImports));
         }
     }
 

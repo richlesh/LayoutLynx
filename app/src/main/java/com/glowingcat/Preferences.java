@@ -242,13 +242,61 @@ public class Preferences {
         return com.glowingcat.aichat.ConfigPaths.file(PREFS_FILENAME, LEGACY_PREFS_FILENAME);
     }
 
+    // --- Recent files ---
+
+    private static final int MAX_RECENT_FILES = 10;
+
+    /** Absolute paths of recently opened files, most recent first. */
+    private java.util.List<String> recentFiles = new java.util.ArrayList<>();
+
+    /**
+     * Recent-files list shared by every window in this process. Each window holds its own
+     * Preferences instance, so without this a window saving its settings would overwrite
+     * files opened from another window.
+     */
+    private static java.util.List<String> sharedRecentFiles;
+
+    public static synchronized java.util.List<String> getRecentFiles() {
+        return new java.util.ArrayList<>(sharedRecentFiles());
+    }
+
+    public static synchronized void addRecentFile(java.io.File file) {
+        java.util.List<String> list = sharedRecentFiles();
+        String path = file.getAbsolutePath();
+        list.remove(path);
+        list.add(0, path);
+        while (list.size() > MAX_RECENT_FILES) list.remove(list.size() - 1);
+        load().save();
+    }
+
+    public static synchronized void removeRecentFile(String path) {
+        if (sharedRecentFiles().remove(path)) load().save();
+    }
+
+    public static synchronized void clearRecentFiles() {
+        sharedRecentFiles().clear();
+        load().save();
+    }
+
+    private static java.util.List<String> sharedRecentFiles() {
+        if (sharedRecentFiles == null) {
+            sharedRecentFiles = new java.util.ArrayList<>(readFromDisk().recentFiles);
+        }
+        return sharedRecentFiles;
+    }
+
     public static Preferences load() {
+        return readFromDisk();
+    }
+
+    private static Preferences readFromDisk() {
         Path path = getPrefsPath();
         if (Files.exists(path)) {
             try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
                 Gson gson = new Gson();
                 Preferences prefs = gson.fromJson(reader, Preferences.class);
                 if (prefs != null) {
+                    if (prefs.recentFiles == null) prefs.recentFiles = new java.util.ArrayList<>();
                     return prefs;
                 }
             } catch (IOException | com.google.gson.JsonSyntaxException e) {
@@ -259,6 +307,9 @@ public class Preferences {
     }
 
     public void save() {
+        synchronized (Preferences.class) {
+            if (sharedRecentFiles != null) recentFiles = new java.util.ArrayList<>(sharedRecentFiles);
+        }
         Path path = getPrefsPath();
         Gson gson = new GsonBuilder().setPrettyPrinting().create();
         try (Writer writer = com.glowingcat.aichat.ConfigPaths.newWriter(path)) {

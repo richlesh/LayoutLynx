@@ -35,3 +35,4 @@ src/main/java/com/glowingcat/License.java
 generate_license_key.py
 .layoutlynx-preview.html
 .idea/
+app/src/main/java/com/glowingcat/License.java

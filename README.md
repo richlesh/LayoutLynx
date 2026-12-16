@@ -1,16 +1,22 @@
 ![app_icon_256](app/src/main/resources/app_icon_256.png)
 
-# LayoutLynx 1.6.0
+# LayoutLynx 1.7.0
 
 A lightweight HTML/CSS editor with a live preview pane, built for rapid front-end prototyping and learning.
 
 ## Features
 
 - **Tabbed Editor** — Edit HTML (`.html`, `.htm`, `.shtml`) and CSS files side-by-side with syntax highlighting powered by RSyntaxTextArea. Opening an HTML file also opens every stylesheet it uses, from `<link>` tags and from `@import` rules in CSS files and `<style>` blocks.
-- **Unsaved-Change Markers** — A bullet (•) appears before the name of each modified, unsaved file in the editor tabs and the project list
-- **Live Preview** — Real-time HTML/CSS rendering via JavaFX WebView, updating as you type
+- **Unsaved-Change Markers** — A bullet (•) appears before the name of each modified, unsaved file in the editor tabs and the project list, and the window title ends in "- Modified" (on macOS the close button also shows the unsaved dot)
+- **Open Recent** — **File ▸ Open Recent** lists the last 10 files you opened, shared across windows
+- **External Change Detection** — When you return to the editor, any open HTML or CSS file that changed on disk is flagged and you are asked whether to reload it, with a warning if you have unsaved edits
+- **Live Preview** — Real-time HTML/CSS rendering via JavaFX WebView, updating as you type without slowing the editor. The preview keeps its scroll position when it redraws. Web fonts load too: Google Fonts (and other remote stylesheets) from `@import` or `<link>`, and `@font-face` fonts, including relative font paths in stylesheets in other folders. Remote imports don't hold up drawing, so the page appears even while fonts download or when you are offline. An `@import` missing its `;` is ignored, as a browser would
 - **Reload** — A toolbar button re-reads every project file from disk and refreshes the preview, asking first if any files have unsaved changes
 - **Computed Styles Inspector** — Click any element in the preview to see its non-default CSS properties; Alt/Option-click for the full computed style list. Each property shows the source file and selector that set it, including rules from `@import`ed stylesheets and matching `@media` blocks. Values set through CSS variables also show the declaration, e.g. `rgb(183, 199, 234) ← var(--muted)`.
+- **Preview this Font** — Right-click a font in a `font-family` list and choose **Preview this Font** to open a sample: the font name as a heading, the alphabet, and Lorem Ipsum at 12, 14, 16, 18, 24 and 36pt. Web fonts from your files are loaded too
+- **Use this font** — Right-click a font in a `font-family` list and choose **Use this font** to make the preview show only that font instead of the whole list. **Restore font list** undoes it. Your files are not changed, and the choice lasts until the window closes
+- **CSS Auto-Completion** — While you type inside a rule in a CSS file or an HTML `<style>` block, the editor suggests matching property names. As soon as you type the `:`, it lists example values for that property, and keeps narrowing them as you type
+- **Missing Font Strike-Through** — Fonts in a `font-family` list that are not installed on your computer are drawn with a line through them in the editor. Generic names such as `sans-serif` and `system-ui` are never struck, and neither are fonts your files declare with `@font-face` or load from a web font `@import` or `<link>`
 - **Color Swatch Gutter** — Visual color swatches appear next to CSS color values; click to open a color picker and edit inline
 - **CSS Specificity Tooltips** — Hover over selectors in CSS files to see their computed specificity
 - **Check Syntax** — **Edit ▸ Check Syntax** (⌘⇧C / Ctrl+Shift+C) checks the current CSS or HTML tab: unclosed braces, strings, comments and tags, mismatched end tags, missing semicolons and colons, duplicate attributes and ids. Property names, values and selectors are also validated against the preview's browser engine. Click a problem to jump to it.
@@ -113,7 +119,7 @@ Or run the shaded JAR directly:
 ```bash
 java --enable-native-access=ALL-UNNAMED \
      --add-modules=javafx.controls,javafx.web,javafx.swing \
-     -jar app/target/LayoutLynx-1.6.0.jar
+     -jar app/target/LayoutLynx-1.7.0.jar
 ```
 
 ## Demo

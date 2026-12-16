@@ -203,19 +203,50 @@ class CssCompletionProvider extends DefaultCompletionProvider {
     /** The property name when completing values. */
     private String currentProperty;
 
-    CssCompletionProvider() {
+    /** True when completing inside the {@code <style>} blocks of an HTML document. */
+    private final boolean html;
+
+    /** True when the colon has no space after it, so value completions must add one. */
+    private boolean needLeadingSpace;
+
+    CssCompletionProvider(boolean html) {
+        this.html = html;
         // Don't set auto-activation rules here — we control activation via isAutoActivateOkay
         setAutoActivationRules(false, null);
     }
 
-    @Override
-    public String getAlreadyEnteredText(JTextComponent comp) {
+    /**
+     * Returns the CSS text before the caret that the rule-block logic should look at, or null
+     * if the caret is not in CSS. For HTML this is the text since the enclosing {@code <style>} tag.
+     */
+    private String cssBefore(JTextComponent comp) {
         String text = comp.getText();
         int caret = comp.getCaretPosition();
-        if (caret <= 0 || caret > text.length()) return "";
+        if (caret <= 0 || caret > text.length()) return null;
+        if (!html) return text.substring(0, caret);
+        // Scan backwards from the caret for the nearest <style or </style, without copying the text
+        int open = -1;
+        for (int i = caret - 1; i >= 0; i--) {
+            if (text.charAt(i) == '<' && text.regionMatches(true, i, "<style", 0, 6)) { open = i; break; }
+            if (text.charAt(i) == '<' && text.regionMatches(true, i, "</style", 0, 7)) return null;
+        }
+        if (open < 0) return null;
+        int tagEnd = text.indexOf('>', open);
+        if (tagEnd < 0 || tagEnd >= caret) return null; // caret is inside the <style ...> tag itself
+        return text.substring(tagEnd + 1, caret);
+    }
+
+    @Override
+    public String getAlreadyEnteredText(JTextComponent comp) {
+        needLeadingSpace = false;
+        String before = cssBefore(comp);
+        if (before == null) {
+            inValueContext = false;
+            currentProperty = null;
+            return "";
+        }
 
         // Determine context: are we inside a rule block?
-        String before = text.substring(0, caret);
         int lastOpen = before.lastIndexOf('{');
         int lastClose = before.lastIndexOf('}');
         if (lastOpen < 0 || lastClose > lastOpen) {
@@ -236,6 +267,7 @@ class CssCompletionProvider extends DefaultCompletionProvider {
             inValueContext = true;
             currentProperty = currentDecl.substring(0, colonIdx).trim();
             String afterColon = currentDecl.substring(colonIdx + 1);
+            needLeadingSpace = afterColon.isEmpty();
             // Return the trimmed partial value as the already-entered text
             return afterColon.stripLeading();
         } else {
@@ -261,8 +293,10 @@ class CssCompletionProvider extends DefaultCompletionProvider {
     private List<Completion> getCompletionsImpl(String entered) {
         List<Completion> completions = new ArrayList<>();
 
-        // Require at least one alpha character to have been typed
-        if (entered.isEmpty() || !containsAlpha(entered)) {
+        // Right after the colon, offer every example value for the property
+        boolean valueStart = inValueContext && currentProperty != null && entered.isEmpty();
+        // Otherwise require at least one alpha character to have been typed
+        if (!valueStart && (entered.isEmpty() || !containsAlpha(entered))) {
             return completions;
         }
 
@@ -274,10 +308,11 @@ class CssCompletionProvider extends DefaultCompletionProvider {
             if (values != null) {
                 for (String value : values) {
                     if (value.toLowerCase().startsWith(lower)) {
-                        completions.add(new BasicCompletion(this, value));
+                        completions.add(new ValueCompletion(this, value, needLeadingSpace));
                     }
                 }
             }
+            if (valueStart) return completions; // no generic keywords until the user types
             // Also offer "inherit", "initial", "unset", "revert" as universal values
             for (String universal : new String[]{"inherit", "initial", "unset", "revert"}) {
                 if (universal.startsWith(lower)) {
@@ -308,13 +343,9 @@ class CssCompletionProvider extends DefaultCompletionProvider {
 
     @Override
     public boolean isAutoActivateOkay(JTextComponent tc) {
-        // Only auto-activate if we're inside a rule block and have typed alpha chars
-        String text = tc.getText();
-        int caret = tc.getCaretPosition();
-        if (caret <= 0 || caret > text.length()) return false;
-
-        // Must be inside a rule block
-        String before = text.substring(0, caret);
+        // Only auto-activate if we're inside a rule block
+        String before = cssBefore(tc);
+        if (before == null) return false;
         int lastOpen = before.lastIndexOf('{');
         int lastClose = before.lastIndexOf('}');
         if (lastOpen < 0 || lastClose > lastOpen) return false;
@@ -327,6 +358,11 @@ class CssCompletionProvider extends DefaultCompletionProvider {
         int colonIdx = currentDecl.indexOf(':');
         String typed = colonIdx >= 0 ? currentDecl.substring(colonIdx + 1).stripLeading() : currentDecl.stripLeading();
 
+        // Just after the colon: suggest values if we know some for this property
+        if (colonIdx >= 0 && typed.isEmpty()) {
+            return CSS_PROPERTIES.containsKey(currentDecl.substring(0, colonIdx).trim().toLowerCase());
+        }
+
         // Require at least 2 alpha characters before showing popup
         int alphaCount = 0;
         for (int i = 0; i < typed.length(); i++) {
@@ -336,11 +372,36 @@ class CssCompletionProvider extends DefaultCompletionProvider {
         return false;
     }
 
+    /** A value suggestion that adds the space after the colon when the user hasn't typed one. */
+    private static class ValueCompletion extends BasicCompletion {
+        private final String insertText;
+
+        ValueCompletion(CompletionProvider provider, String value, boolean leadingSpace) {
+            super(provider, value);
+            this.insertText = leadingSpace ? " " + value : value;
+        }
+
+        @Override
+        public String getReplacementText() {
+            return insertText;
+        }
+
+        @Override
+        public String toString() {
+            return insertText.strip();
+        }
+    }
+
     /**
      * Installs CSS auto-completion on the given text area.
      */
     static void install(RSyntaxTextArea textArea) {
-        CssCompletionProvider provider = new CssCompletionProvider();
+        install(textArea, false);
+    }
+
+    /** Installs auto-completion; with {@code html} true it works inside {@code <style>} blocks. */
+    static void install(RSyntaxTextArea textArea, boolean html) {
+        CssCompletionProvider provider = new CssCompletionProvider(html);
         AutoCompletion ac = new AutoCompletion(provider);
         ac.setAutoActivationEnabled(true);
         ac.setAutoActivationDelay(300);

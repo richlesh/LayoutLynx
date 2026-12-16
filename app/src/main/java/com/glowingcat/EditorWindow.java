@@ -147,7 +147,12 @@ public class EditorWindow {
         frame.addWindowListener(new WindowAdapter() {
             @Override
             public void windowActivated(WindowEvent e) {
-                frame.toFront();
+                // Raising on activation is only needed on macOS; elsewhere it can make
+                // two windows keep re-activating each other and hang the desktop.
+                if (System.getProperty("os.name", "").toLowerCase().contains("mac")) {
+                    frame.toFront();
+                }
+                SwingUtilities.invokeLater(() -> checkForExternalChanges());
             }
         });
 
@@ -182,6 +187,7 @@ public class EditorWindow {
     }
 
     public static void openFileInWindow(File file) {
+        Preferences.addRecentFile(file);
         // If there's an empty untitled window, use it
         for (EditorWindow instance : openInstances) {
             if (instance.htmlFile == null && instance.openTabs.isEmpty()) {
@@ -252,6 +258,14 @@ public class EditorWindow {
 
         fileMenu.add(newItem);
         fileMenu.add(openItem);
+        JMenu recentMenu = new JMenu("Open Recent");
+        recentMenu.addMenuListener(new javax.swing.event.MenuListener() {
+            @Override public void menuSelected(javax.swing.event.MenuEvent e) { populateRecentMenu(recentMenu); }
+            @Override public void menuDeselected(javax.swing.event.MenuEvent e) { }
+            @Override public void menuCanceled(javax.swing.event.MenuEvent e) { }
+        });
+        populateRecentMenu(recentMenu);
+        fileMenu.add(recentMenu);
         fileMenu.addSeparator();
         fileMenu.add(closeItem);
         fileMenu.addSeparator();
@@ -1195,8 +1209,93 @@ public class EditorWindow {
         textArea.setWrapStyleWord(wordWrapEnabled);
     }
 
+    /** Callbacks that re-check the missing-font strike-through in each open editor. */
+    private final List<Runnable> strikeRefreshers = new ArrayList<>();
+
+    /** Font families the open files declare themselves (@font-face, web font imports), lower case. */
+    private java.util.Set<String> declaredFontNames() {
+        java.util.Set<String> names = new java.util.HashSet<>();
+        for (TabInfo tab : openTabs.values()) FontFamilyHelper.declaredFonts(tab.textArea.getText(), names);
+        return names;
+    }
+
+    /**
+     * Adds "Preview this Font" and "Use this font" to the editor's right-click menu. They appear
+     * when the click is on a font-family list. "Preview this Font" shows a sample of the font in
+     * a dialog; "Use this font" makes the preview use that one font. The text is not changed.
+     */
+    /** Opens the font sample dialog, with web fonts from every open file available to it. */
+    private void showFontPreview(String font) {
+        Map<File, String> sources = new LinkedHashMap<>();
+        for (TabInfo tab : openTabs.values()) sources.put(tab.file, tab.textArea.getText());
+        File baseDir = htmlFile != null ? htmlFile.getParentFile() : null;
+        if (baseDir == null) {
+            TabInfo active = getActiveTab();
+            if (active != null && active.file != null) baseDir = active.file.getParentFile();
+        }
+        boolean available = MissingFontStrike.isAvailable(font, declaredFontNames());
+        FontPreviewDialog.show(frame, font, sources, baseDir, available);
+    }
+
+    private void installFontMenu(RSyntaxTextArea textArea) {
+        JPopupMenu popup = textArea.getPopupMenu();
+        JMenuItem previewFont = new JMenuItem("Preview this Font");
+        JMenuItem useFont = new JMenuItem("Use this font");
+        JMenuItem restore = new JMenuItem("Restore font list");
+        JSeparator separator = new JSeparator();
+        FontFamilyHelper.Pick[] current = new FontFamilyHelper.Pick[1];
+
+        previewFont.addActionListener(e -> {
+            if (current[0] == null) return;
+            showFontPreview(current[0].font());
+        });
+        useFont.addActionListener(e -> {
+            if (current[0] == null) return;
+            previewPanel.setFontOverride(current[0].list(), current[0].font());
+            forcePreviewReload();
+        });
+        restore.addActionListener(e -> {
+            if (current[0] == null) return;
+            previewPanel.clearFontOverride(current[0].list());
+            forcePreviewReload();
+        });
+        popup.add(separator);
+        popup.add(previewFont);
+        popup.add(useFont);
+        popup.add(restore);
+
+        popup.addPopupMenuListener(new javax.swing.event.PopupMenuListener() {
+            @Override public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent e) {
+                int offset = textArea.getCaretPosition();
+                java.awt.PointerInfo pointer = MouseInfo.getPointerInfo();
+                if (pointer != null && textArea.isShowing()) {
+                    Point p = pointer.getLocation();
+                    SwingUtilities.convertPointFromScreen(p, textArea);
+                    if (textArea.contains(p)) {
+                        int pos = textArea.viewToModel2D(p);
+                        if (pos >= 0) offset = pos;
+                    }
+                }
+                boolean html = SyntaxConstants.SYNTAX_STYLE_HTML.equals(textArea.getSyntaxEditingStyle());
+                current[0] = FontFamilyHelper.findAt(textArea.getText(), offset, html);
+                boolean found = current[0] != null;
+                previewFont.setVisible(found);
+                useFont.setVisible(found);
+                restore.setVisible(found && previewPanel.hasFontOverride(current[0].list()));
+                separator.setVisible(found);
+                if (found) {
+                    useFont.setToolTipText("Show only " + current[0].font() + " in the preview");
+                    previewFont.setToolTipText("Show a sample of " + current[0].font());
+                }
+            }
+            @Override public void popupMenuWillBecomeInvisible(javax.swing.event.PopupMenuEvent e) { }
+            @Override public void popupMenuCanceled(javax.swing.event.PopupMenuEvent e) { }
+        });
+    }
+
     private void createNewTab(String title, String syntaxStyle, File file) {
         RSyntaxTextArea textArea = new RSyntaxTextArea(25, 80);
+        installFontMenu(textArea);
         applyWordWrap(textArea);
         textArea.setSyntaxEditingStyle(syntaxStyle);
         textArea.setCodeFoldingEnabled(true);
@@ -1226,12 +1325,15 @@ public class EditorWindow {
         if (SyntaxConstants.SYNTAX_STYLE_CSS.equals(syntaxStyle)) {
             CssSpecificityTooltip.install(textArea);
             CssCompletionProvider.install(textArea);
+            strikeRefreshers.add(MissingFontStrike.install(textArea, false, this::declaredFontNames));
             ColorSwatchPanel swatchPanel = new ColorSwatchPanel(textArea);
             swatchPanel.setEditorScrollPane(scrollPane);
             editorPanel.add(swatchPanel, BorderLayout.WEST);
         }
 
         if (SyntaxConstants.SYNTAX_STYLE_HTML.equals(syntaxStyle)) {
+            CssCompletionProvider.install(textArea, true);
+            strikeRefreshers.add(MissingFontStrike.install(textArea, true, this::declaredFontNames));
             ColorSwatchPanel swatchPanel = new ColorSwatchPanel(textArea);
             swatchPanel.setEditorScrollPane(scrollPane);
             editorPanel.add(swatchPanel, BorderLayout.WEST);
@@ -1277,6 +1379,7 @@ public class EditorWindow {
         }
 
         RSyntaxTextArea textArea = new RSyntaxTextArea(25, 80);
+        installFontMenu(textArea);
         applyWordWrap(textArea);
         textArea.setSyntaxEditingStyle(syntaxStyle);
         textArea.setCodeFoldingEnabled(true);
@@ -1306,12 +1409,15 @@ public class EditorWindow {
         if (SyntaxConstants.SYNTAX_STYLE_CSS.equals(syntaxStyle)) {
             CssSpecificityTooltip.install(textArea);
             CssCompletionProvider.install(textArea);
+            strikeRefreshers.add(MissingFontStrike.install(textArea, false, this::declaredFontNames));
             ColorSwatchPanel swatchPanel = new ColorSwatchPanel(textArea);
             swatchPanel.setEditorScrollPane(scrollPane);
             editorPanel.add(swatchPanel, BorderLayout.WEST);
         }
 
         if (SyntaxConstants.SYNTAX_STYLE_HTML.equals(syntaxStyle)) {
+            CssCompletionProvider.install(textArea, true);
+            strikeRefreshers.add(MissingFontStrike.install(textArea, true, this::declaredFontNames));
             ColorSwatchPanel swatchPanel = new ColorSwatchPanel(textArea);
             swatchPanel.setEditorScrollPane(scrollPane);
             editorPanel.add(swatchPanel, BorderLayout.WEST);
@@ -1571,7 +1677,23 @@ public class EditorWindow {
     private static final String DIRTY_MARK = "\u2022 ";
 
     /** Refreshes the bullet on editor tab titles and in the project tree for unsaved files. */
+    /**
+     * Sets the window title to "LayoutLynx - name", adding " - Modified" while any open file has
+     * unsaved changes. On macOS it also sets the native modified dot in the close button.
+     */
+    private void updateWindowTitle() {
+        boolean modified = false;
+        for (TabInfo tab : openTabs.values()) {
+            if (tab.dirty) { modified = true; break; }
+        }
+        String title = htmlFile != null ? "LayoutLynx - " + htmlFile.getName() : "LayoutLynx";
+        if (modified) title += " - Modified";
+        if (!title.equals(frame.getTitle())) frame.setTitle(title);
+        frame.getRootPane().putClientProperty("Window.documentModified", modified);
+    }
+
     private void updateDirtyIndicators() {
+        updateWindowTitle();
         for (TabInfo tab : openTabs.values()) {
             if (tab.file == null) continue;
             for (int i = 0; i < editorTabs.getTabCount(); i++) {
@@ -1591,6 +1713,8 @@ public class EditorWindow {
     }
 
     private void onTabContentChanged(TabInfo tab) {
+        // A font declared in one file changes which fonts are struck in the others
+        for (Runnable refresh : strikeRefreshers) refresh.run();
         if (!tab.dirty) {
             tab.dirty = true;
             updateDirtyIndicators();
@@ -1617,6 +1741,47 @@ public class EditorWindow {
      */
     private static boolean openInProgress;
 
+    private void openChosenFile(File file) {
+        Preferences.addRecentFile(file);
+        if (file.getName().toLowerCase().endsWith(".css")) {
+            // A stylesheet opens as a tab in this window
+            openFileInTab(file);
+        } else if (htmlFile != null) {
+            // If this window already has an HTML file open, open in a new window
+            openFileInWindow(file);
+        } else {
+            openHtmlFile(file);
+        }
+    }
+
+    /** Fills the File > Open Recent submenu from the saved list, dropping files that no longer exist. */
+    private void populateRecentMenu(JMenu menu) {
+        menu.removeAll();
+        int shown = 0;
+        for (String path : Preferences.getRecentFiles()) {
+            File f = new File(path);
+            if (!f.isFile()) {
+                Preferences.removeRecentFile(path);
+                continue;
+            }
+            JMenuItem item = new JMenuItem(f.getName());
+            item.setToolTipText(path);
+            item.addActionListener(e -> openChosenFile(f));
+            menu.add(item);
+            shown++;
+        }
+        if (shown == 0) {
+            JMenuItem none = new JMenuItem("(No Recent Files)");
+            none.setEnabled(false);
+            menu.add(none);
+        } else {
+            menu.addSeparator();
+            JMenuItem clear = new JMenuItem("Clear Menu");
+            clear.addActionListener(e -> Preferences.clearRecentFiles());
+            menu.add(clear);
+        }
+    }
+
     private void openFile() {
         if (openInProgress) return;
         openInProgress = true;
@@ -1629,16 +1794,7 @@ public class EditorWindow {
             });
             fd.setVisible(true);
             if (fd.getFile() != null) {
-                File file = new File(fd.getDirectory(), fd.getFile());
-                if (file.getName().toLowerCase().endsWith(".css")) {
-                    // A stylesheet opens as a tab in this window
-                    openFileInTab(file);
-                } else if (htmlFile != null) {
-                    // If this window already has an HTML file open, open in a new window
-                    openFileInWindow(file);
-                } else {
-                    openHtmlFile(file);
-                }
+                openChosenFile(new File(fd.getDirectory(), fd.getFile()));
             }
         } finally {
             // Release after any already-queued duplicate events have been dispatched and ignored
@@ -1655,12 +1811,13 @@ public class EditorWindow {
     void openHtmlFile(File file) {
         if (!file.exists()) return;
         this.htmlFile = file;
-        frame.setTitle("LayoutLynx - " + file.getName());
+        updateWindowTitle();
         filePathLabel.setText(file.getAbsolutePath());
 
         // Clear existing tabs
         editorTabs.removeAll();
         openTabs.clear();
+        strikeRefreshers.clear();
 
         // Build the file tree
         rootNode = new DefaultMutableTreeNode(new FileNodeData(file.getName(), file));
@@ -1907,6 +2064,63 @@ public class EditorWindow {
             }
         } catch (IOException ex) {
             JOptionPane.showMessageDialog(frame, "Error saving file: " + ex.getMessage(),
+                "Error", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private boolean checkingExternalChanges;
+
+    /**
+     * Looks for open HTML/CSS files whose modification time on disk differs from the last
+     * time this editor read or wrote them, and asks whether to reload each one.
+     * Called when the window is activated.
+     */
+    private void checkForExternalChanges() {
+        if (checkingExternalChanges) return; // the dialogs below re-activate the window
+        checkingExternalChanges = true;
+        try {
+            for (TabInfo tab : new ArrayList<>(openTabs.values())) {
+                File file = tab.file;
+                if (file == null || !file.isFile()) continue;
+                String name = file.getName().toLowerCase();
+                if (!(name.endsWith(".css") || name.endsWith(".html")
+                        || name.endsWith(".htm") || name.endsWith(".shtml"))) continue;
+                long onDisk = file.lastModified();
+                if (onDisk == tab.lastModifiedOnDisk) continue;
+                // Ask once per change, even if the user declines
+                tab.lastModifiedOnDisk = onDisk;
+
+                String msg = file.getName() + " has changed on disk.\n\n"
+                        + (tab.dirty
+                            ? "You also have unsaved changes in the editor. Reloading will discard them.\n\n"
+                            : "")
+                        + "Reload it from disk?";
+                int choice = JOptionPane.showConfirmDialog(frame, msg, "File Changed on Disk",
+                        JOptionPane.YES_NO_OPTION,
+                        tab.dirty ? JOptionPane.WARNING_MESSAGE : JOptionPane.QUESTION_MESSAGE);
+                if (choice == JOptionPane.YES_OPTION) reloadTabFromDisk(tab);
+            }
+        } finally {
+            checkingExternalChanges = false;
+        }
+    }
+
+    /** Replaces a tab's text with the file's current content, keeping the caret near its old position. */
+    private void reloadTabFromDisk(TabInfo tab) {
+        try {
+            String content = Files.readString(tab.file.toPath(), StandardCharsets.UTF_8);
+            tab.windowsLineEndings = content.contains("\r\n");
+            if (tab.windowsLineEndings) content = content.replace("\r\n", "\n");
+            int caret = tab.textArea.getCaretPosition();
+            tab.textArea.setText(content);
+            tab.textArea.setCaretPosition(Math.min(caret, content.length()));
+            tab.undoManager.discardAllEdits();
+            tab.dirty = false;
+            tab.lastModifiedOnDisk = tab.file.lastModified();
+            updateDirtyIndicators();
+            forcePreviewReload();
+        } catch (IOException ex) {
+            JOptionPane.showMessageDialog(frame, "Error reading file: " + ex.getMessage(),
                 "Error", JOptionPane.ERROR_MESSAGE);
         }
     }
