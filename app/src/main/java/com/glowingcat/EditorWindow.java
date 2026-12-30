@@ -360,6 +360,21 @@ public class EditorWindow {
         searchMenu.add(replaceItem);
         menuBar.add(searchMenu);
 
+        // --- HTML menu ---
+        menuBar.add(new com.glowingcat.html.HtmlMenu(new com.glowingcat.html.HtmlMenu.Host() {
+            @Override public RSyntaxTextArea textArea() { return getActiveTextArea(); }
+            @Override public Frame frame() { return frame; }
+            @Override public File file() {
+                TabInfo tab = getActiveTab();
+                return tab != null ? tab.file : null;
+            }
+            @Override public String indentUnit() {
+                return preferences.isUseTabs() ? "\t" : " ".repeat(Math.max(1, preferences.getTabSize()));
+            }
+            @Override public void checkSyntax() { EditorWindow.this.checkSyntax(); }
+            @Override public void format() { tidyDocument(); }
+        }).menu());
+
         // --- CSS menu ---
         JMenu cssMenu = new JMenu("CSS");
         buildCSSMenu(cssMenu);

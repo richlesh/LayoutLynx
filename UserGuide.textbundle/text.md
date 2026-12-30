@@ -242,6 +242,33 @@ The rules are inserted with a blank, indented line inside the braces, ready to f
 
 **Toggle !important** (**Cmd+Shift+1**) adds or removes `!important`. See [Toggle !important](#toggle-important).
 
+### HTML Menu
+
+The HTML menu edits and inserts tags without typing them. It is enabled only when the current tab is an HTML file. Items insert at the caret. When text is selected, most items wrap the selection in the tag. An item that ends in `...` opens a form of the tag's attributes first.
+
+| Item | What it does |
+|------|--------------|
+| **Edit Tag...** | Opens the tag at the caret in a form listing its attributes. Change them and click the button to rewrite the tag. |
+| **Close Current Tag** | Inserts the end tag for the nearest open element at the caret. |
+| **Balance Tags** | Selects the content of the element around the caret. Choose it again to select the whole element, and again to select its parent. |
+| **Document Type** | Changes the declaration at the top of the file: HTML5, HTML 4.01 (Strict, Transitional, Frameset), or XHTML 1.0 (Strict, Transitional, Frameset) or 1.1. The current type is checked. For XHTML the `xmlns` attribute is added to `<html>`, and for the others it is removed. |
+| **Character Set** | Changes the `<meta>` character set, for example UTF-8, ISO-8859-1, or Shift_JIS. The current one is checked. |
+| **Head Elements** | `base`, `link`, `meta`, `script`, `noscript`, `style`. |
+| **Block Elements** | Paragraph, Div, Horizontal Rule, H1 to H6, Address, Blockquote, Center, Deleted Text, Inserted Text, Pre. |
+| **Lists** | Ordered, Unordered, Definition, Menu, and Directory lists, plus **List Item** and **List Items**. |
+| **Tables** | Table, Row, TD, TH, Caption, ColGroup, Col, THead, TBody, TFoot. **Create Table Shell...** builds a table with the rows and columns you choose. **Convert to Table...** turns the selected text into a table. |
+| **Forms** | Form, Button, Field Set, Legend, Label, Input, Select, Option Group, Option, TextArea. |
+| **Inline** | Anchor, Image, Object, Script, Map, Area, Break, Font, Base Font, Bidirectional Override, Quotation, Span, Superscript, Subscript. |
+| **Phrase Elements** | Abbreviation, Acronym, Citation, Computer Code, Defined Term, Deleted Text, Emphasis, Inserted Text, Input Text, Sample Output, Strong Emphasis, Variable. |
+| **Font Style Elements** | Big, Small, Bold, Italic, Strike-through, Teletype Text, Underline. |
+| **Frames** | Frameset, Frames, No Frames. |
+| **Check** | **Document Syntax** runs [Check Syntax](#check-syntax). **Document Links** checks links to files and anchors, and optionally web links. **Check Accessibility** reports missing alt text, form labels, page language and title, table headers, and skipped heading levels. Each report is a window; click a problem to jump to it. |
+| **Utilities** | **Format...** is the same as [Tidy Document](#tidy-document). **Convert Text to HTML...** and **Convert HTML to Text...** convert the selection, or the whole file if nothing is selected, in place or to the clipboard. **Convert tags to Uppercase** and **Convert tags to Lowercase** change the case of tag names. |
+| **Tidy** | **Clean Document...** lowercases tags and attributes, removes trailing spaces and extra blank lines and empty elements, and can change `<b>` and `<i>` to `<strong>` and `<em>`, remove `<font>` tags, and remove comments. Text inside `pre`, `textarea`, `script` and `style` is left alone. **Reflow Document...** re-wraps the text at the column you choose and re-indents the markup. |
+| **Preview** | Opens the saved page in other browsers: **All Running Browsers**, or one of the installed browsers listed. |
+
+Each change is a single step that **Undo** can reverse.
+
 ### Window Menu
 
 | Item | Shortcut | What it does |
@@ -377,6 +404,10 @@ If no problems are found, a message says **No syntax problems found in *filename
 **HTML checks** cover: unclosed comments, tags, and quoted attribute values; end tags with no matching start tag; end tags on void elements such as `<br>`; elements closed implicitly by an outer end tag; duplicate attributes; attributes with no value after `=`; stray `<` characters (a warning); self-closing syntax on non-void elements (a warning); and duplicate `id` values (a warning).
 
 ![Check Syntax window listing an unclosed brace and an unknown property](assets/check_syntax.png)
+
+### Editing HTML Tags
+
+The [HTML menu](#html-menu) builds markup for you. Put the caret in a tag and choose **HTML > Edit Tag...** to change its attributes in a form. Select some text and choose an element from a submenu to wrap the text in it. **Close Current Tag** and **Balance Tags** help you find where an element ends. **HTML > Check** adds a link checker and an accessibility check to [Check Syntax](#check-syntax), and **HTML > Tidy** cleans or reflows the whole document.
 
 ### Toggle !important
 

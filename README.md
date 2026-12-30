@@ -1,6 +1,6 @@
 ![app_icon_256](app/src/main/resources/app_icon_256.png)
 
-# LayoutLynx 1.8.0
+# LayoutLynx 2.0.0
 
 A lightweight HTML/CSS editor with a live preview pane, built for rapid front-end prototyping and learning.
 
@@ -21,6 +21,7 @@ A lightweight HTML/CSS editor with a live preview pane, built for rapid front-en
 - **CSS Specificity Tooltips** — Hover over selectors in CSS files to see their computed specificity
 - **Check Syntax** — **Edit ▸ Check Syntax** (⌘⇧C / Ctrl+Shift+C) checks the current CSS or HTML tab: unclosed braces, strings, comments and tags, mismatched end tags, missing semicolons and colons, duplicate attributes and ids. Property names, values and selectors are also validated against the preview's browser engine. Click a problem to jump to it.
 - **Toggle !important** — **CSS ▸ Toggle !important** (⌘⇧1 / Ctrl+Shift+1) adds `!important` to each selected declaration that lacks it and removes it from each one that has it, in CSS files, `<style>` blocks and `style` attributes
+- **HTML Menu** — Edit and insert tags without typing them. **Edit Tag...** opens the tag at the caret in a form of its attributes, **Close Current Tag** and **Balance Tags** (select the content, then the element, then its parent) work from the caret. Submenus insert head, block, list, table, form, inline, phrase, font-style and frame elements, wrapping the selection when there is one; items ending in `...` ask for attributes first. **Document Type** and **Character Set** change the declaration and `<meta>`; **Create Table Shell...** and **Convert to Table...** build tables; **Check** runs the syntax checker, a link checker (files, anchors and optionally web links) and an accessibility check; **Utilities** convert text to HTML and back and change tag case; **Tidy** cleans or reflows the document; **Preview** opens the page in running or installed browsers
 - **Word Wrap** — Toolbar toggle to wrap long lines in all editor tabs
 - **Code Formatting** — Tidy HTML, CSS, and JavaScript using js-beautify (via GraalVM Polyglot)
 - **Find & Replace** — Full-featured find/replace with regex support and find-all results
@@ -119,7 +120,7 @@ Or run the shaded JAR directly:
 ```bash
 java --enable-native-access=ALL-UNNAMED \
      --add-modules=javafx.controls,javafx.web,javafx.swing \
-     -jar app/target/LayoutLynx-1.8.0.jar
+     -jar app/target/LayoutLynx-2.0.0.jar
 ```
 
 ## Demo
