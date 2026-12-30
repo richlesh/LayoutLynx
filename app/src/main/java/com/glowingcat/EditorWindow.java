@@ -71,6 +71,17 @@ public class EditorWindow {
     private int lastAiDivider = -1;
     private Preferences preferences;
     private File htmlFile;
+    /** The HTML tab shown in the preview: the selected one, or the last one selected. */
+    private TabInfo previewTab;
+    private EditorStatusBar statusBar;
+    /** Counts are recomputed shortly after typing or moving the selection stops, not on every keystroke. */
+    private final javax.swing.Timer statsTimer = new javax.swing.Timer(120, e -> {
+        TabInfo tab = getActiveTab();
+        if (tab != null) updateStatusCounts(tab);
+    });
+    {
+        statsTimer.setRepeats(false);
+    }
     private final Map<File, TabInfo> openTabs = new LinkedHashMap<>();
 
     private FindDialog findDialog;
@@ -85,8 +96,12 @@ public class EditorWindow {
         UndoManager undoManager;
         File file;
         boolean dirty;
-        boolean windowsLineEndings;
+        /** How lines end in the saved file: "\n", "\r" or "\r\n". The editor always holds "\n". */
+        String lineEnding = FileText.systemLineEnding();
+        /** The character encoding used when the file is saved. */
+        java.nio.charset.Charset charset = StandardCharsets.UTF_8;
         long lastModifiedOnDisk;
+        String untitledTitle = "Untitled";
 
         TabInfo(RSyntaxTextArea textArea, RTextScrollPane scrollPane, File file) {
             this.textArea = textArea;
@@ -95,7 +110,6 @@ public class EditorWindow {
             this.file = file;
             this.undoManager = new UndoManager();
             this.dirty = false;
-            this.windowsLineEndings = false;
             this.lastModifiedOnDisk = file != null ? file.lastModified() : 0;
         }
     }
@@ -168,6 +182,26 @@ public class EditorWindow {
         // Create an initial empty CSS tab
         createNewTab("Untitled.css", SyntaxConstants.SYNTAX_STYLE_CSS, null);
 
+        // The preview follows the HTML tab that is selected, and keeps showing the last one
+        // when a CSS or JavaScript tab is selected
+        installTabReordering();
+        updateStatusBar();
+        editorTabs.addChangeListener(e -> {
+            if (reorderingTabs) return;
+            updateStatusBar();
+            updateWindowTitle();
+            TabInfo tab = getActiveTab();
+            // Typing, Save and the menus then all go to the tab that is showing
+            if (tab != null && frame.isActive()) {
+                RSyntaxTextArea area = tab.textArea;
+                SwingUtilities.invokeLater(area::requestFocusInWindow);
+            }
+            if (tab != null && isHtmlTab(tab) && tab != previewTab) {
+                previewTab = tab;
+                updatePreview();
+            }
+        });
+
         // Apply initial theme
         applyPreferences();
 
@@ -229,9 +263,17 @@ public class EditorWindow {
 
         // --- File menu ---
         JMenu fileMenu = new JMenu("File");
-        JMenuItem newItem = new JMenuItem("New");
-        newItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_N, shortcutMask));
-        newItem.addActionListener(e -> newFile());
+        JMenu newItem = new JMenu("New");
+        JMenuItem newHtml = new JMenuItem("HTML");
+        newHtml.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_N, shortcutMask));
+        newHtml.addActionListener(e -> newFile(DocumentTemplate.HTML));
+        JMenuItem newCss = new JMenuItem("CSS");
+        newCss.addActionListener(e -> newFile(DocumentTemplate.CSS));
+        JMenuItem newJs = new JMenuItem("JavaScript");
+        newJs.addActionListener(e -> newFile(DocumentTemplate.JAVASCRIPT));
+        newItem.add(newHtml);
+        newItem.add(newCss);
+        newItem.add(newJs);
 
         JMenuItem openItem = new JMenuItem("Open...");
         openItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_O, shortcutMask));
@@ -239,7 +281,19 @@ public class EditorWindow {
 
         JMenuItem closeItem = new JMenuItem("Close");
         closeItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_W, shortcutMask));
-        closeItem.addActionListener(e -> { if (confirmClose()) frame.dispose(); });
+        closeItem.addActionListener(e -> {
+            TabInfo tab = getActiveTab();
+            if (tab != null) closeTab(tab);
+        });
+
+        JMenuItem closeWindowItem = new JMenuItem("Close Window");
+        closeWindowItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_W, shortcutMask | InputEvent.SHIFT_DOWN_MASK));
+        closeWindowItem.addActionListener(e -> {
+            if (confirmClose()) {
+                saveWindowState();
+                frame.dispose();
+            }
+        });
 
         saveItem = new JMenuItem("Save");
         saveItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_S, shortcutMask));
@@ -268,9 +322,13 @@ public class EditorWindow {
         fileMenu.add(recentMenu);
         fileMenu.addSeparator();
         fileMenu.add(closeItem);
+        fileMenu.add(closeWindowItem);
         fileMenu.addSeparator();
         fileMenu.add(saveItem);
         fileMenu.add(saveAsItem);
+        JMenuItem refreshTocItem = new JMenuItem("Refresh TOC");
+        refreshTocItem.addActionListener(e -> refreshToc());
+        fileMenu.add(refreshTocItem);
         fileMenu.addSeparator();
         fileMenu.add(pageSetupItem);
         fileMenu.add(printItem);
@@ -344,6 +402,13 @@ public class EditorWindow {
         checkSyntaxItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_C, shortcutMask | KeyEvent.SHIFT_DOWN_MASK));
         checkSyntaxItem.addActionListener(e -> checkSyntax());
         editMenu.add(checkSyntaxItem);
+        JCheckBoxMenuItem strictItem = new JCheckBoxMenuItem("Strict Check Syntax (require end tags)",
+                preferences.isStrictSyntaxCheck());
+        strictItem.addActionListener(e -> {
+            preferences.setStrictSyntaxCheck(strictItem.isSelected());
+            preferences.save();
+        });
+        editMenu.add(strictItem);
         menuBar.add(editMenu);
 
         // --- Search menu ---
@@ -956,8 +1021,52 @@ public class EditorWindow {
         // --- File Tree (Pane 1) ---
         rootNode = new DefaultMutableTreeNode("No file open");
         treeModel = new DefaultTreeModel(rootNode);
-        fileTree = new JTree(treeModel);
+        fileTree = new JTree(treeModel) {
+            @Override
+            public void updateUI() {
+                super.updateUI();
+                // Small triangles to expand and collapse, whatever the look and feel
+                if (getUI() instanceof javax.swing.plaf.basic.BasicTreeUI ui) {
+                    ui.setCollapsedIcon(new DisclosureTriangle(false, this));
+                    ui.setExpandedIcon(new DisclosureTriangle(true, this));
+                }
+            }
+        };
         fileTree.setRootVisible(true);
+        fileTree.setShowsRootHandles(true);
+        // Pages linked from a page are filled in when the page is first expanded
+        fileTree.addTreeWillExpandListener(new javax.swing.event.TreeWillExpandListener() {
+            @Override
+            public void treeWillExpand(javax.swing.event.TreeExpansionEvent e) {
+                loadPageChildren((DefaultMutableTreeNode) e.getPath().getLastPathComponent());
+            }
+
+            @Override public void treeWillCollapse(javax.swing.event.TreeExpansionEvent e) { }
+        });
+        ToolTipManager.sharedInstance().registerComponent(fileTree);
+        // A file listed only to show a circular reference cannot be selected
+        fileTree.setSelectionModel(new DefaultTreeSelectionModel() {
+            private TreePath[] selectable(TreePath[] paths) {
+                List<TreePath> ok = new ArrayList<>();
+                for (TreePath path : paths) {
+                    Object last = path.getLastPathComponent();
+                    boolean cycle = last instanceof DefaultMutableTreeNode n
+                            && n.getUserObject() instanceof FileNodeData d && d.cycle;
+                    if (!cycle) ok.add(path);
+                }
+                return ok.toArray(new TreePath[0]);
+            }
+
+            @Override public void setSelectionPaths(TreePath[] paths) {
+                TreePath[] ok = selectable(paths);
+                if (ok.length > 0) super.setSelectionPaths(ok);
+            }
+
+            @Override public void addSelectionPaths(TreePath[] paths) {
+                TreePath[] ok = selectable(paths);
+                if (ok.length > 0) super.addSelectionPaths(ok);
+            }
+        });
         fileTree.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
         // Use document icon for all nodes (no folder icons)
         javax.swing.tree.DefaultTreeCellRenderer treeRenderer = new javax.swing.tree.DefaultTreeCellRenderer() {
@@ -973,16 +1082,36 @@ public class EditorWindow {
                         && data.displayName.equals(data.file.getName()) && isFileDirty(data.file)) {
                     setText(DIRTY_MARK + data.displayName);
                 }
+                if (userObject instanceof FileNodeData data && data.cycle) {
+                    // Already one of this file's ancestors: shown grayed out and not expandable
+                    setForeground(UIManager.getColor("Label.disabledForeground") != null
+                            ? UIManager.getColor("Label.disabledForeground") : Color.GRAY);
+                    setToolTipText("Already listed above this file (circular @import)");
+                } else {
+                    setToolTipText(null);
+                }
                 return this;
             }
         };
         fileTree.setCellRenderer(treeRenderer);
-        fileTree.addTreeSelectionListener(e -> {
-            DefaultMutableTreeNode node = (DefaultMutableTreeNode) fileTree.getLastSelectedPathComponent();
-            if (node == null || node.getUserObject() == null) return;
-            Object userObj = node.getUserObject();
-            if (userObj instanceof FileNodeData data) {
-                openFileInTab(data.file);
+        // Double-click (or Enter) opens the file's tab, or selects it if it is already open
+        fileTree.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (e.getClickCount() != 2 || !SwingUtilities.isLeftMouseButton(e)) return;
+                TreePath path = fileTree.getPathForLocation(e.getX(), e.getY());
+                if (path != null) openTreeNode((DefaultMutableTreeNode) path.getLastPathComponent());
+            }
+        });
+        fileTree.addKeyListener(new KeyAdapter() {
+            @Override
+            public void keyPressed(KeyEvent e) {
+                if (e.getKeyCode() != KeyEvent.VK_ENTER) return;
+                DefaultMutableTreeNode node = (DefaultMutableTreeNode) fileTree.getLastSelectedPathComponent();
+                if (node != null) {
+                    openTreeNode(node);
+                    e.consume();
+                }
             }
         });
         JScrollPane treeScroll = new JScrollPane(fileTree);
@@ -992,6 +1121,12 @@ public class EditorWindow {
         // --- Editor Tabs (Pane 2) ---
         JPanel editorPanel = new JPanel(new BorderLayout());
         editorPanel.add(editorTabs, BorderLayout.CENTER);
+        statusBar = new EditorStatusBar(new EditorStatusBar.Listener() {
+            @Override public void syntaxChosen(String syntaxStyle) { setSyntaxOfActiveTab(syntaxStyle); }
+            @Override public void encodingChosen(java.nio.charset.Charset charset) { setEncodingOfActiveTab(charset); }
+            @Override public void lineEndingChosen(String lineEnding) { setLineEndingOfActiveTab(lineEnding); }
+        });
+        editorPanel.add(statusBar, BorderLayout.SOUTH);
         editorPanel.setMinimumSize(new Dimension(200, 100));
 
         // --- Split: Tree | Editor ---
@@ -1308,7 +1443,7 @@ public class EditorWindow {
         });
     }
 
-    private void createNewTab(String title, String syntaxStyle, File file) {
+    private TabInfo createNewTab(String title, String syntaxStyle, File file) {
         RSyntaxTextArea textArea = new RSyntaxTextArea(25, 80);
         installFontMenu(textArea);
         applyWordWrap(textArea);
@@ -1374,8 +1509,254 @@ public class EditorWindow {
         File key = file != null ? file : new File(title + "_" + System.nanoTime());
         openTabs.put(key, tabInfo);
 
-        editorTabs.addTab(title, tabInfo.tabComponent);
-        SwingUtilities.invokeLater(() -> editorTabs.setSelectedComponent(tabInfo.tabComponent));
+        tabInfo.untitledTitle = title;
+        addEditorTab(title, tabInfo);
+        SwingUtilities.invokeLater(() -> {
+            // The tab may already be gone, e.g. the startup tab when a page is opened at once
+            if (editorTabs.indexOfComponent(tabInfo.tabComponent) >= 0) editorTabs.setSelectedComponent(tabInfo.tabComponent);
+        });
+        return tabInfo;
+    }
+
+    private boolean reorderingTabs;
+
+    /** Lets a tab be dragged to a new position in the tab row. */
+    private void installTabReordering() {
+        MouseAdapter drag = new MouseAdapter() {
+            private int dragged = -1;
+            private Point start;
+            private boolean moving;
+
+            @Override
+            public void mousePressed(MouseEvent e) {
+                dragged = SwingUtilities.isLeftMouseButton(e) ? editorTabs.indexAtLocation(e.getX(), e.getY()) : -1;
+                start = e.getPoint();
+                moving = false;
+            }
+
+            @Override
+            public void mouseDragged(MouseEvent e) {
+                if (dragged < 0) return;
+                if (!moving && start.distance(e.getPoint()) < 6) return;
+                moving = true;
+                editorTabs.setCursor(Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR));
+                int target = editorTabs.indexAtLocation(e.getX(), e.getY());
+                if (target >= 0 && target != dragged) {
+                    moveTab(dragged, target);
+                    dragged = target;
+                }
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                dragged = -1;
+                editorTabs.setCursor(Cursor.getDefaultCursor());
+            }
+        };
+        editorTabs.addMouseListener(drag);
+        editorTabs.addMouseMotionListener(drag);
+    }
+
+    /** Moves a tab, keeping its title, close button and selection. */
+    private void moveTab(int from, int to) {
+        reorderingTabs = true;
+        try {
+            Component content = editorTabs.getComponentAt(from);
+            Component header = editorTabs.getTabComponentAt(from);
+            String title = editorTabs.getTitleAt(from);
+            String tip = editorTabs.getToolTipTextAt(from);
+            editorTabs.removeTabAt(from);
+            editorTabs.insertTab(title, null, content, tip, to);
+            editorTabs.setTabComponentAt(to, header);
+            editorTabs.setSelectedIndex(to);
+        } finally {
+            reorderingTabs = false;
+        }
+    }
+
+    // ---------------------------------------------------------------- status bar
+
+    private void updateStatusBar() {
+        if (statusBar == null) return;
+        TabInfo tab = getActiveTab();
+        if (tab == null) {
+            statusBar.clear();
+            return;
+        }
+        statusBar.enableChoices();
+        statusBar.setSyntax(tab.textArea.getSyntaxEditingStyle());
+        statusBar.setEncoding(tab.charset);
+        statusBar.setLineEnding(tab.lineEnding);
+        statusBar.setSaved(tab.file != null && tab.file.exists() ? tab.lastModifiedOnDisk : null);
+        updateStatusPosition(tab);
+        updateStatusCounts(tab);
+    }
+
+    /** Shows the line and character of the insertion point, or of the end of the selection. */
+    private void updateStatusPosition(TabInfo tab) {
+        RSyntaxTextArea a = tab.textArea;
+        int offset = a.getSelectionStart() != a.getSelectionEnd() ? a.getSelectionEnd() : a.getCaretPosition();
+        try {
+            int line = a.getLineOfOffset(offset);
+            statusBar.setPosition(line + 1, offset - a.getLineStartOffset(line) + 1);
+        } catch (javax.swing.text.BadLocationException e) {
+            statusBar.setPosition(1, 1);
+        }
+    }
+
+    /** Counts the selection if there is one, otherwise the whole document. */
+    private void updateStatusCounts(TabInfo tab) {
+        String selected = tab.textArea.getSelectedText();
+        boolean selection = selected != null && !selected.isEmpty();
+        String text = selection ? selected : tab.textArea.getText();
+        long words = 0;
+        boolean inWord = false;
+        for (int i = 0; i < text.length(); i++) {
+            boolean space = Character.isWhitespace(text.charAt(i));
+            if (!space && !inWord) words++;
+            inWord = !space;
+        }
+        long lines;
+        if (selection) {
+            lines = 1;
+            for (int i = 0; i < text.length(); i++) if (text.charAt(i) == '\n') lines++;
+        } else {
+            lines = tab.textArea.getLineCount();
+        }
+        statusBar.setCounts(selection, text.length(), words, lines);
+    }
+
+    private void setSyntaxOfActiveTab(String syntaxStyle) {
+        TabInfo tab = getActiveTab();
+        if (tab == null || syntaxStyle.equals(tab.textArea.getSyntaxEditingStyle())) return;
+        tab.textArea.setSyntaxEditingStyle(syntaxStyle);
+        if (SyntaxConstants.SYNTAX_STYLE_HTML.equals(syntaxStyle)) {
+            // Disable colored backgrounds for embedded CSS/JS in HTML, as for any HTML tab
+            tab.textArea.setSecondaryLanguageBackground(1, null);
+            tab.textArea.setSecondaryLanguageBackground(2, null);
+            tab.textArea.setSecondaryLanguageBackground(3, null);
+            previewTab = tab;
+        } else if (previewTab == tab) {
+            previewTab = null;
+        }
+        updatePreview();
+        updateStatusBar();
+    }
+
+    private void setEncodingOfActiveTab(java.nio.charset.Charset charset) {
+        TabInfo tab = getActiveTab();
+        if (tab == null || charset.equals(tab.charset)) return;
+        tab.charset = charset;
+        tab.dirty = true; // the saved bytes will differ
+        updateDirtyIndicators();
+        updateStatusBar();
+    }
+
+    private void setLineEndingOfActiveTab(String lineEnding) {
+        TabInfo tab = getActiveTab();
+        if (tab == null || lineEnding.equals(tab.lineEnding)) return;
+        tab.lineEnding = lineEnding;
+        tab.dirty = true;
+        updateDirtyIndicators();
+        updateStatusBar();
+    }
+
+    private void openTreeNode(DefaultMutableTreeNode node) {
+        if (node.getUserObject() instanceof FileNodeData data && !data.cycle && data.file != null && data.file.isFile()) {
+            openFileInTab(data.file);
+        }
+    }
+
+    /** Adds the tab to the tab pane with a title and a close button. */
+    private void addEditorTab(String title, TabInfo tab) {
+        editorTabs.addTab(title, tab.tabComponent);
+        editorTabs.setTabComponentAt(editorTabs.indexOfComponent(tab.tabComponent), new TabHeader(tab));
+        tab.textArea.addCaretListener(e -> {
+            if (tab == getActiveTab()) {
+                updateStatusPosition(tab);
+                statsTimer.restart();
+            }
+        });
+    }
+
+    /** The tab's title text with the close button; the text follows the tab pane's title for the tab. */
+    private class TabHeader extends JPanel {
+        TabHeader(TabInfo tab) {
+            super(new FlowLayout(FlowLayout.LEFT, 0, 0));
+            setOpaque(false);
+            JLabel label = new JLabel() {
+                @Override
+                public String getText() {
+                    int i = editorTabs.indexOfTabComponent(TabHeader.this);
+                    return i >= 0 ? editorTabs.getTitleAt(i) : null;
+                }
+            };
+            label.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 6));
+            add(label);
+            add(new CloseButton(() -> closeTab(tab)));
+            setBorder(BorderFactory.createEmptyBorder(2, 0, 2, 0));
+        }
+    }
+
+    /** A small X that is drawn, so it looks the same on every platform. */
+    private static class CloseButton extends JButton {
+        private boolean hover;
+
+        CloseButton(Runnable action) {
+            setPreferredSize(new Dimension(16, 16));
+            setToolTipText("Close this tab");
+            setContentAreaFilled(false);
+            setBorderPainted(false);
+            setFocusable(false);
+            addActionListener(e -> action.run());
+            addMouseListener(new MouseAdapter() {
+                @Override public void mouseEntered(MouseEvent e) { hover = true; repaint(); }
+                @Override public void mouseExited(MouseEvent e) { hover = false; repaint(); }
+            });
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            Color fg = UIManager.getColor("Label.foreground");
+            if (fg == null) fg = Color.DARK_GRAY;
+            if (hover) {
+                g2.setColor(new Color(fg.getRed(), fg.getGreen(), fg.getBlue(), 50));
+                g2.fillOval(1, 1, getWidth() - 2, getHeight() - 2);
+            }
+            g2.setColor(hover ? fg : new Color(fg.getRed(), fg.getGreen(), fg.getBlue(), 150));
+            g2.setStroke(new BasicStroke(1.5f));
+            int m = 5;
+            g2.drawLine(m, m, getWidth() - m - 1, getHeight() - m - 1);
+            g2.drawLine(getWidth() - m - 1, m, m, getHeight() - m - 1);
+            g2.dispose();
+        }
+    }
+
+    /** Closes one tab, first asking whether to save it if it has unsaved changes. */
+    private void closeTab(TabInfo tab) {
+        if (tab.dirty) {
+            editorTabs.setSelectedComponent(tab.tabComponent);
+            String name = tab.file != null ? tab.file.getName() : tab.untitledTitle;
+            int choice = JOptionPane.showConfirmDialog(frame, "Save changes to " + name + "?",
+                    "Unsaved Changes", JOptionPane.YES_NO_CANCEL_OPTION);
+            if (choice != JOptionPane.YES_OPTION && choice != JOptionPane.NO_OPTION) return;
+            if (choice == JOptionPane.YES_OPTION) {
+                if (tab.file != null && tab.file.exists()) writeFile(tab, tab.file);
+                else saveFileAs(tab);
+                if (tab.dirty) return; // the save failed or its dialog was cancelled
+            }
+        }
+        editorTabs.remove(tab.tabComponent);
+        openTabs.values().remove(tab);
+        if (previewTab == tab) previewTab = null;
+        updateDirtyIndicators();
+        // Show the page that is still selected, or the project's page if no HTML tab is left
+        TabInfo now = getActiveTab();
+        if (now != null && isHtmlTab(now)) previewTab = now;
+        updatePreview();
+        updateStatusBar();
     }
 
     private void openFileInTab(File file) {
@@ -1391,6 +1772,8 @@ public class EditorWindow {
         String name = file.getName().toLowerCase();
         if (name.endsWith(".html") || name.endsWith(".htm") || name.endsWith(".shtml")) {
             syntaxStyle = SyntaxConstants.SYNTAX_STYLE_HTML;
+        } else if (name.endsWith(".js") || name.endsWith(".mjs")) {
+            syntaxStyle = SyntaxConstants.SYNTAX_STYLE_JAVASCRIPT;
         }
 
         RSyntaxTextArea textArea = new RSyntaxTextArea(25, 80);
@@ -1448,11 +1831,10 @@ public class EditorWindow {
 
         // Load file content
         try {
-            String content = Files.readString(file.toPath(), StandardCharsets.UTF_8);
-            if (content.contains("\r\n")) {
-                tabInfo.windowsLineEndings = true;
-                content = content.replace("\r\n", "\n");
-            }
+            FileText.Decoded decoded = FileText.read(file.toPath());
+            tabInfo.lineEnding = decoded.lineEnding();
+            tabInfo.charset = decoded.charset();
+            String content = decoded.text();
             textArea.setText(content);
             textArea.setCaretPosition(0);
             tabInfo.dirty = false;
@@ -1494,8 +1876,11 @@ public class EditorWindow {
             }
         }
 
-        editorTabs.addTab(file.getName(), tabInfo.tabComponent);
-        SwingUtilities.invokeLater(() -> editorTabs.setSelectedComponent(tabInfo.tabComponent));
+        addEditorTab(file.getName(), tabInfo);
+        SwingUtilities.invokeLater(() -> {
+            // The tab may already be gone, e.g. the startup tab when a page is opened at once
+            if (editorTabs.indexOfComponent(tabInfo.tabComponent) >= 0) editorTabs.setSelectedComponent(tabInfo.tabComponent);
+        });
     }
 
     /**
@@ -1696,24 +2081,37 @@ public class EditorWindow {
      * Sets the window title to "LayoutLynx - name", adding " - Modified" while any open file has
      * unsaved changes. On macOS it also sets the native modified dot in the close button.
      */
+    /**
+     * The title names the tab being edited, which is what Save, Save As, Close and Print act on,
+     * followed by the project's page when that is a different file.
+     */
     private void updateWindowTitle() {
+        TabInfo tab = getActiveTab();
+        String title = "LayoutLynx";
         boolean modified = false;
-        for (TabInfo tab : openTabs.values()) {
-            if (tab.dirty) { modified = true; break; }
+        if (tab != null) {
+            String name = tab.file != null ? tab.file.getName() : tab.untitledTitle;
+            title = name + " - LayoutLynx";
+            if (htmlFile != null && !htmlFile.equals(tab.file)) title += " (" + htmlFile.getName() + ")";
+            modified = tab.dirty;
+            if (modified) title = DIRTY_MARK + title;
+        } else if (htmlFile != null) {
+            title = "LayoutLynx - " + htmlFile.getName();
         }
-        String title = htmlFile != null ? "LayoutLynx - " + htmlFile.getName() : "LayoutLynx";
-        if (modified) title += " - Modified";
         if (!title.equals(frame.getTitle())) frame.setTitle(title);
+        // macOS: the close button's unsaved dot and the title bar's file icon follow the current tab
         frame.getRootPane().putClientProperty("Window.documentModified", modified);
+        frame.getRootPane().putClientProperty("Window.documentFile",
+                tab != null && tab.file != null && tab.file.exists() ? tab.file : null);
     }
 
     private void updateDirtyIndicators() {
         updateWindowTitle();
         for (TabInfo tab : openTabs.values()) {
-            if (tab.file == null) continue;
             for (int i = 0; i < editorTabs.getTabCount(); i++) {
                 if (editorTabs.getComponentAt(i) == tab.tabComponent) {
-                    String title = (tab.dirty ? DIRTY_MARK : "") + tab.file.getName();
+                    String name = tab.file != null ? tab.file.getName() : tab.untitledTitle;
+                    String title = (tab.dirty ? DIRTY_MARK : "") + name;
                     if (!title.equals(editorTabs.getTitleAt(i))) editorTabs.setTitleAt(i, title);
                     break;
                 }
@@ -1728,6 +2126,7 @@ public class EditorWindow {
     }
 
     private void onTabContentChanged(TabInfo tab) {
+        if (tab == getActiveTab()) statsTimer.restart();
         // A font declared in one file changes which fonts are struck in the others
         for (Runnable refresh : strikeRefreshers) refresh.run();
         if (!tab.dirty) {
@@ -1735,7 +2134,7 @@ public class EditorWindow {
             updateDirtyIndicators();
         }
         // Only live-reload preview for HTML changes, not CSS
-        if (tab.file != null && tab.file.equals(htmlFile)) {
+        if (tab == previewTab || (tab.file != null && tab.file.equals(htmlFile))) {
             updatePreview();
         }
     }
@@ -1744,8 +2143,23 @@ public class EditorWindow {
     // File Operations
     // =========================================================================
 
-    private void newFile() {
-        new EditorWindow();
+    /** Adds a tab to this window, filled from the template. */
+    private void newFile(DocumentTemplate template) {
+        TabInfo tab = createNewTab(template.title, template.syntax, null);
+        tab.textArea.setText(template.text());
+        tab.textArea.setCaretPosition(0);
+        tab.undoManager.discardAllEdits();
+        tab.dirty = false;
+        updateDirtyIndicators();
+    }
+
+    private boolean hasUnsavedTabs() {
+        for (TabInfo tab : openTabs.values()) if (tab.dirty) return true;
+        return false;
+    }
+
+    private static boolean isHtmlTab(TabInfo tab) {
+        return SyntaxConstants.SYNTAX_STYLE_HTML.equals(tab.textArea.getSyntaxEditingStyle());
     }
 
     /**
@@ -1761,8 +2175,8 @@ public class EditorWindow {
         if (file.getName().toLowerCase().endsWith(".css")) {
             // A stylesheet opens as a tab in this window
             openFileInTab(file);
-        } else if (htmlFile != null) {
-            // If this window already has an HTML file open, open in a new window
+        } else if (htmlFile != null || hasUnsavedTabs()) {
+            // If this window already has an HTML file or unsaved new documents, open in a new window
             openFileInWindow(file);
         } else {
             openHtmlFile(file);
@@ -1835,6 +2249,31 @@ public class EditorWindow {
         strikeRefreshers.clear();
 
         // Build the file tree
+        List<File> cssFiles = buildFileTree(file);
+        List<File> inlineImports = parseInlineStyleImports(file);
+
+        // Open the HTML file in a tab
+        previewTab = null;
+        openFileInTab(file);
+        previewTab = openTabs.get(file);
+
+        // Open each CSS file and its @imports in tabs
+        java.util.Set<String> openedCss = new java.util.HashSet<>();
+        for (File css : cssFiles) {
+            openCssAndImports(css, openedCss);
+        }
+        for (File css : inlineImports) {
+            openCssAndImports(css, openedCss);
+        }
+
+        updatePreview();
+    }
+
+    /**
+     * Fills the file tree for an HTML file: the page, its inline styles, the stylesheets it links
+     * (with their @imports) and the scripts it loads. Returns the linked stylesheets.
+     */
+    private List<File> buildFileTree(File file) {
         rootNode = new DefaultMutableTreeNode(new FileNodeData(file.getName(), file));
         treeModel.setRoot(rootNode);
 
@@ -1863,22 +2302,230 @@ public class EditorWindow {
             addCssImportNodes(cssNode, css, new java.util.HashSet<>());
         }
 
+        // Scripts the page loads from local files
+        for (File js : parseScriptReferences(file)) {
+            rootNode.add(new DefaultMutableTreeNode(new FileNodeData(js.getName(), js)));
+        }
+
+        // Other pages of the site that this page links to
+        treeRootDir = canonicalFile(file.getParentFile());
+        java.util.Set<String> ancestors = new java.util.HashSet<>();
+        ancestors.add(canonicalPath(file));
+        for (File page : parseLinkedPages(file)) {
+            rootNode.add(htmlPageNode(page, ancestors));
+        }
+
+        sortChildren(rootNode);
         treeModel.reload();
         fileTree.expandRow(0);
+        return cssFiles;
+    }
 
-        // Open the HTML file in a tab
-        openFileInTab(file);
+    /** The folder of the page at the top of the tree. Linked pages must be in it or below it. */
+    private File treeRootDir;
 
-        // Open each CSS file and its @imports in tabs
-        java.util.Set<String> openedCss = new java.util.HashSet<>();
-        for (File css : cssFiles) {
-            openCssAndImports(css, openedCss);
+    /** Stands in for the children of a linked page until the page is expanded. */
+    private static final Object LOADING = "Loading...";
+
+    private static File canonicalFile(File f) {
+        try {
+            return f.getCanonicalFile();
+        } catch (IOException e) {
+            return f.getAbsoluteFile();
         }
-        for (File css : inlineImports) {
-            openCssAndImports(css, openedCss);
-        }
+    }
 
-        updatePreview();
+    /**
+     * Finds the other HTML pages that a page links to with {@code <a href="...">}, in the order
+     * they appear. Only pages in the top page's folder or below it are listed.
+     */
+    private List<File> parseLinkedPages(File page) {
+        List<File> pages = new ArrayList<>();
+        if (treeRootDir == null || page.getParentFile() == null) return pages;
+        try {
+            String content = Files.readString(page.toPath(), StandardCharsets.UTF_8);
+            Matcher m = Pattern.compile("<a\\s[^>]*?\\bhref\\s*=\\s*[\"']([^\"']+)[\"']",
+                    Pattern.CASE_INSENSITIVE).matcher(content);
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            while (m.find()) {
+                String href = m.group(1).trim();
+                if (href.startsWith("#") || href.startsWith("/")
+                        || href.matches("(?i)^([a-z][a-z0-9+.-]*:|//).*")) continue;
+                int cut = href.indexOf('#');
+                if (cut >= 0) href = href.substring(0, cut);
+                cut = href.indexOf('?');
+                if (cut >= 0) href = href.substring(0, cut);
+                String lower = href.toLowerCase();
+                if (!(lower.endsWith(".html") || lower.endsWith(".htm") || lower.endsWith(".shtml"))) continue;
+                File target = canonicalFile(new File(page.getParentFile(), java.net.URLDecoder.decode(
+                        href.replace("+", "%2B"), StandardCharsets.UTF_8)));
+                if (!target.isFile() || !target.toPath().startsWith(treeRootDir.toPath())) continue;
+                if (seen.add(target.getPath())) pages.add(target);
+            }
+        } catch (IOException | IllegalArgumentException e) {
+            // Best effort
+        }
+        return pages;
+    }
+
+    /** A tree node for a linked page. A page that is already one of its own ancestors is grayed out and has no children. */
+    private DefaultMutableTreeNode htmlPageNode(File page, java.util.Set<String> ancestors) {
+        boolean cycle = ancestors.contains(canonicalPath(page));
+        DefaultMutableTreeNode node = new DefaultMutableTreeNode(new FileNodeData(page.getName(), page, cycle));
+        if (!cycle && (!parseCSSReferences(page).isEmpty() || !parseScriptReferences(page).isEmpty()
+                || !parseLinkedPages(page).isEmpty())) {
+            node.add(new DefaultMutableTreeNode(LOADING));
+        }
+        return node;
+    }
+
+    /** Fills in a linked page's stylesheets, scripts and linked pages the first time it is expanded. */
+    private void loadPageChildren(DefaultMutableTreeNode node) {
+        if (node.getChildCount() != 1) return;
+        DefaultMutableTreeNode first = (DefaultMutableTreeNode) node.getFirstChild();
+        if (first.getUserObject() != LOADING || !(node.getUserObject() instanceof FileNodeData data)) return;
+        node.removeAllChildren();
+        java.util.Set<String> ancestors = new java.util.HashSet<>();
+        for (Object o : node.getUserObjectPath()) {
+            if (o instanceof FileNodeData d && d.file != null && !d.cycle) ancestors.add(canonicalPath(d.file));
+        }
+        List<File> cssFiles = parseCSSReferences(data.file);
+        for (int i = cssFiles.size() - 1; i >= 0; i--) {
+            DefaultMutableTreeNode cssNode = new DefaultMutableTreeNode(
+                    new FileNodeData(cssFiles.get(i).getName(), cssFiles.get(i)));
+            node.add(cssNode);
+            addCssImportNodes(cssNode, cssFiles.get(i), new java.util.HashSet<>());
+        }
+        for (File js : parseScriptReferences(data.file)) {
+            node.add(new DefaultMutableTreeNode(new FileNodeData(js.getName(), js)));
+        }
+        for (File page : parseLinkedPages(data.file)) {
+            node.add(htmlPageNode(page, ancestors));
+        }
+        sortChildren(node);
+        treeModel.nodeStructureChanged(node);
+    }
+
+    private static int fileRank(File f) {
+        String n = f.getName().toLowerCase();
+        if (n.endsWith(".css")) return 0;
+        if (n.endsWith(".js") || n.endsWith(".mjs")) return 1;
+        if (n.endsWith(".html") || n.endsWith(".htm") || n.endsWith(".shtml")) return 2;
+        return 3;
+    }
+
+    /**
+     * Sorts a node's children, and theirs, by name ignoring case, with stylesheets first, then
+     * scripts, then HTML pages. The "Local (inline styles)" line stays first.
+     */
+    private static void sortChildren(DefaultMutableTreeNode node) {
+        if (node.getChildCount() == 0) return;
+        List<DefaultMutableTreeNode> kids = new ArrayList<>();
+        for (int i = 0; i < node.getChildCount(); i++) kids.add((DefaultMutableTreeNode) node.getChildAt(i));
+        kids.sort((x, y) -> {
+            boolean xLocal = x.getUserObject() instanceof FileNodeData dx && dx.file != null
+                    && !dx.displayName.equals(dx.file.getName());
+            boolean yLocal = y.getUserObject() instanceof FileNodeData dy && dy.file != null
+                    && !dy.displayName.equals(dy.file.getName());
+            if (xLocal != yLocal) return xLocal ? -1 : 1;
+            if (!(x.getUserObject() instanceof FileNodeData fx) || !(y.getUserObject() instanceof FileNodeData fy)
+                    || fx.file == null || fy.file == null) return 0;
+            int r = Integer.compare(fileRank(fx.file), fileRank(fy.file));
+            if (r != 0) return r;
+            r = fx.displayName.compareToIgnoreCase(fy.displayName);
+            return r != 0 ? r : fx.file.getPath().compareTo(fy.file.getPath());
+        });
+        node.removeAllChildren();
+        for (DefaultMutableTreeNode k : kids) {
+            node.add(k);
+            sortChildren(k);
+        }
+    }
+
+    private static String nodeKey(DefaultMutableTreeNode n) {
+        return n.getUserObject() instanceof FileNodeData d ? d.displayName + "|" + d.file : String.valueOf(n.getUserObject());
+    }
+
+    /**
+     * File > Refresh TOC: rebuilds the file tree from the saved files. Asks first whether to save
+     * files that have unsaved changes, since the tree is built from what is on disk.
+     */
+    private void refreshToc() {
+        if (htmlFile == null || !htmlFile.isFile()) {
+            JOptionPane.showMessageDialog(frame, "Open an HTML file first.", "Refresh TOC",
+                    JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        List<TabInfo> unsaved = new ArrayList<>();
+        StringBuilder names = new StringBuilder();
+        for (TabInfo tab : openTabs.values()) {
+            if (tab.dirty && tab.file != null) {
+                unsaved.add(tab);
+                names.append("\n  \u2022 ").append(tab.file.getName());
+            }
+        }
+        if (!unsaved.isEmpty()) {
+            int choice = JOptionPane.showConfirmDialog(frame,
+                    "These files have unsaved changes:" + names
+                        + "\n\nSave them before refreshing the TOC?\n"
+                        + "Choose No to build it from the saved files as they are.",
+                    "Refresh TOC", JOptionPane.YES_NO_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE);
+            if (choice == JOptionPane.CANCEL_OPTION || choice == JOptionPane.CLOSED_OPTION) return;
+            if (choice == JOptionPane.YES_OPTION) {
+                for (TabInfo tab : unsaved) writeFile(tab, tab.file);
+            }
+        }
+        refreshFileTree();
+    }
+
+    /** Rebuilds the file tree after the HTML file is saved, so new links appear and removed ones go. */
+    private void refreshFileTree() {
+        if (htmlFile == null || !htmlFile.isFile()) return;
+        // Remember which nodes were open so they can be opened again
+        List<List<String>> open = new ArrayList<>();
+        java.util.Enumeration<TreePath> expanded = fileTree.getExpandedDescendants(new TreePath(rootNode));
+        while (expanded != null && expanded.hasMoreElements()) {
+            List<String> keys = new ArrayList<>();
+            for (Object o : expanded.nextElement().getPath()) keys.add(nodeKey((DefaultMutableTreeNode) o));
+            open.add(keys);
+        }
+        open.sort(java.util.Comparator.comparingInt(List::size));
+        buildFileTree(htmlFile);
+        for (List<String> keys : open) {
+            DefaultMutableTreeNode node = rootNode;
+            for (int i = 1; i < keys.size() && node != null; i++) {
+                DefaultMutableTreeNode next = null;
+                for (int c = 0; c < node.getChildCount(); c++) {
+                    DefaultMutableTreeNode child = (DefaultMutableTreeNode) node.getChildAt(c);
+                    if (nodeKey(child).equals(keys.get(i))) { next = child; break; }
+                }
+                node = next;
+            }
+            if (node != null && node != rootNode) fileTree.expandPath(new TreePath(node.getPath()));
+        }
+    }
+
+    /** Finds the local files named by {@code <script src="...">}. Web addresses are skipped. */
+    private List<File> parseScriptReferences(File htmlFile) {
+        List<File> scripts = new ArrayList<>();
+        try {
+            String content = Files.readString(htmlFile.toPath(), StandardCharsets.UTF_8);
+            Matcher m = Pattern.compile("<script[^>]*\\ssrc\\s*=\\s*[\"']([^\"']+)[\"'][^>]*>",
+                    Pattern.CASE_INSENSITIVE).matcher(content);
+            while (m.find()) {
+                String src = m.group(1).trim();
+                if (src.matches("(?i)^([a-z][a-z0-9+.-]*:|//).*")) continue;
+                int cut = src.indexOf('?');
+                if (cut >= 0) src = src.substring(0, cut);
+                cut = src.indexOf('#');
+                if (cut >= 0) src = src.substring(0, cut);
+                File f = new File(htmlFile.getParentFile(), src);
+                if (f.isFile() && !scripts.contains(f)) scripts.add(f);
+            }
+        } catch (IOException e) {
+            // Best effort
+        }
+        return scripts;
     }
 
     /**
@@ -1928,22 +2575,28 @@ public class EditorWindow {
      * Recursively adds @import references from a CSS file as child nodes in the tree.
      * Uses a visited set to prevent infinite loops from circular imports.
      */
-    private void addCssImportNodes(DefaultMutableTreeNode parentNode, File cssFile, java.util.Set<String> visited) {
-        String canonicalPath;
-        try {
-            canonicalPath = cssFile.getCanonicalPath();
-        } catch (IOException e) {
-            canonicalPath = cssFile.getAbsolutePath();
-        }
-        if (!visited.add(canonicalPath)) return; // already visited, prevent cycles
-
+    private void addCssImportNodes(DefaultMutableTreeNode parentNode, File cssFile, java.util.Set<String> ancestors) {
+        String self = canonicalPath(cssFile);
+        ancestors.add(self);
         List<File> imports = parseCssImports(cssFile);
         // Reverse order: last @import = applied later = higher priority = shown first
         for (int i = imports.size() - 1; i >= 0; i--) {
             File imported = imports.get(i);
-            DefaultMutableTreeNode childNode = new DefaultMutableTreeNode(new FileNodeData(imported.getName(), imported));
+            // A file that is already among its own ancestors is listed once more, grayed out, with no children
+            boolean cycle = ancestors.contains(canonicalPath(imported));
+            DefaultMutableTreeNode childNode =
+                    new DefaultMutableTreeNode(new FileNodeData(imported.getName(), imported, cycle));
             parentNode.add(childNode);
-            addCssImportNodes(childNode, imported, visited);
+            if (!cycle) addCssImportNodes(childNode, imported, ancestors);
+        }
+        ancestors.remove(self);
+    }
+
+    private static String canonicalPath(File f) {
+        try {
+            return f.getCanonicalPath();
+        } catch (IOException e) {
+            return f.getAbsolutePath();
         }
     }
 
@@ -2031,7 +2684,9 @@ public class EditorWindow {
         }
         TabInfo restore = activeFile != null ? openTabs.get(activeFile) : null;
         if (restore != null) {
-            SwingUtilities.invokeLater(() -> editorTabs.setSelectedComponent(restore.tabComponent));
+            SwingUtilities.invokeLater(() -> {
+                if (editorTabs.indexOfComponent(restore.tabComponent) >= 0) editorTabs.setSelectedComponent(restore.tabComponent);
+            });
         }
 
         // Every tab was just re-read from disk above; re-display the preview with
@@ -2050,36 +2705,77 @@ public class EditorWindow {
     }
 
     private void saveFileAs() {
-        TabInfo tab = getActiveTab();
-        if (tab == null) return;
-        FileDialog fd = new FileDialog(frame, "Save As", FileDialog.SAVE);
-        fd.setVisible(true);
-        if (fd.getFile() != null) {
-            File file = new File(fd.getDirectory(), fd.getFile());
-            writeFile(tab, file);
-            tab.file = file;
-            updateDirtyIndicators();
-        }
+        saveFileAs(getActiveTab());
     }
 
-    private void writeFile(TabInfo tab, File file) {
+    private void saveFileAs(TabInfo tab) {
+        if (tab == null) return;
+        FileDialog fd = new FileDialog(frame, "Save As", FileDialog.SAVE);
+        if (tab.file != null) {
+            if (tab.file.getParent() != null) fd.setDirectory(tab.file.getParent());
+            fd.setFile(tab.file.getName());
+        } else {
+            if (htmlFile != null && htmlFile.getParent() != null) fd.setDirectory(htmlFile.getParent());
+            fd.setFile(tab.untitledTitle);
+        }
+        fd.setVisible(true);
+        if (fd.getFile() == null) return;
+        File file = new File(fd.getDirectory(), fd.getFile());
+        if (!writeFile(tab, file)) return;
+
+        // The tab now belongs to the new file
+        openTabs.values().remove(tab);
+        openTabs.put(file, tab);
+        String lower = file.getName().toLowerCase();
+        String style = lower.endsWith(".css") ? SyntaxConstants.SYNTAX_STYLE_CSS
+                : (lower.endsWith(".js") || lower.endsWith(".mjs")) ? SyntaxConstants.SYNTAX_STYLE_JAVASCRIPT
+                : (lower.endsWith(".html") || lower.endsWith(".htm") || lower.endsWith(".shtml"))
+                    ? SyntaxConstants.SYNTAX_STYLE_HTML : null;
+        if (style != null && tab == getActiveTab()) setSyntaxOfActiveTab(style);
+        // A new page with no project open becomes the project, so it gets a file tree
+        if (htmlFile == null && SyntaxConstants.SYNTAX_STYLE_HTML.equals(tab.textArea.getSyntaxEditingStyle())) {
+            htmlFile = file;
+            updateWindowTitle();
+            filePathLabel.setText(file.getAbsolutePath());
+            buildFileTree(file);
+        }
+        updateDirtyIndicators();
+        if (tab == previewTab) updatePreview();
+    }
+
+    /** Writes the tab to the file in its encoding and line ending. Returns false if nothing was saved. */
+    private boolean writeFile(TabInfo tab, File file) {
         try {
             String content = tab.textArea.getText();
-            if (tab.windowsLineEndings) {
-                content = content.replace("\n", "\r\n");
+            if (!FileText.canEncode(content, tab.charset)) {
+                int choice = JOptionPane.showConfirmDialog(frame,
+                        "Some characters cannot be stored in " + tab.charset.displayName() + ".\n"
+                            + "They will be saved as '?'. Save anyway?\n\n"
+                            + "Choose a different encoding (such as UTF-8) from the status bar to keep them.",
+                        "Save", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
+                if (choice != JOptionPane.OK_OPTION) return false;
             }
-            Files.writeString(file.toPath(), content, StandardCharsets.UTF_8);
+            Files.write(file.toPath(), FileText.encode(content, tab.charset, tab.lineEnding));
+            tab.file = file;
             tab.dirty = false;
             tab.lastModifiedOnDisk = file.lastModified();
             updateDirtyIndicators();
+            updateStatusBar();
             // Force preview reload when saving CSS files
             String name = file.getName().toLowerCase();
             if (name.endsWith(".css")) {
                 forcePreviewReload();
             }
-        } catch (IOException ex) {
+            // New or removed stylesheet and script links show up in the file tree
+            if (htmlFile != null && (name.endsWith(".html") || name.endsWith(".htm") || name.endsWith(".shtml"))) {
+                refreshFileTree();
+            }
+            return true;
+        } catch (IOException | RuntimeException ex) {
+            // Report any failure: an uncaught exception here would leave the file silently unsaved
             JOptionPane.showMessageDialog(frame, "Error saving file: " + ex.getMessage(),
                 "Error", JOptionPane.ERROR_MESSAGE);
+            return false;
         }
     }
 
@@ -2123,9 +2819,10 @@ public class EditorWindow {
     /** Replaces a tab's text with the file's current content, keeping the caret near its old position. */
     private void reloadTabFromDisk(TabInfo tab) {
         try {
-            String content = Files.readString(tab.file.toPath(), StandardCharsets.UTF_8);
-            tab.windowsLineEndings = content.contains("\r\n");
-            if (tab.windowsLineEndings) content = content.replace("\r\n", "\n");
+            FileText.Decoded decoded = FileText.read(tab.file.toPath());
+            tab.lineEnding = decoded.lineEnding();
+            tab.charset = decoded.charset();
+            String content = decoded.text();
             int caret = tab.textArea.getCaretPosition();
             tab.textArea.setText(content);
             tab.textArea.setCaretPosition(Math.min(caret, content.length()));
@@ -2133,6 +2830,7 @@ public class EditorWindow {
             tab.dirty = false;
             tab.lastModifiedOnDisk = tab.file.lastModified();
             updateDirtyIndicators();
+            updateStatusBar();
             forcePreviewReload();
         } catch (IOException ex) {
             JOptionPane.showMessageDialog(frame, "Error reading file: " + ex.getMessage(),
@@ -2149,7 +2847,7 @@ public class EditorWindow {
                     "Unsaved Changes", JOptionPane.YES_NO_CANCEL_OPTION);
                 if (result == JOptionPane.YES_OPTION) {
                     if (tab.file != null) writeFile(tab, tab.file);
-                    else saveFileAs();
+                    else saveFileAs(tab);
                 } else if (result == JOptionPane.CANCEL_OPTION) {
                     return false;
                 }
@@ -2163,18 +2861,8 @@ public class EditorWindow {
     // =========================================================================
 
     private void updatePreview() {
-        if (!previewVisible || htmlFile == null) return;
-        try {
-            TabInfo htmlTab = openTabs.get(htmlFile);
-            String content = htmlTab != null ? htmlTab.textArea.getText()
-                : Files.readString(htmlFile.toPath(), StandardCharsets.UTF_8);
-            previewPanel.updateContent(htmlFile, content);
-        } catch (IOException e) {
-            TabInfo htmlTab = openTabs.get(htmlFile);
-            if (htmlTab != null) {
-                previewPanel.updateContent(htmlFile, htmlTab.textArea.getText());
-            }
-        }
+        if (!previewVisible) return;
+        previewSource((file, content) -> previewPanel.updateContent(file, content));
     }
 
     /**
@@ -2182,22 +2870,25 @@ public class EditorWindow {
      * Called after saving a CSS file to ensure the preview picks up the new styles.
      */
     private void forcePreviewReload() {
-        if (!previewVisible || htmlFile == null) return;
+        if (!previewVisible) return;
+        String cacheBust = "?_t=" + System.currentTimeMillis();
+        previewSource((file, content) -> previewPanel.updateContent(file,
+                content.replaceAll("(\\.css)([\"'])", "$1" + cacheBust + "$2")));
+    }
+
+    /** Hands the page to show in the preview to the consumer: the preview tab, else the project's HTML file. */
+    private void previewSource(java.util.function.BiConsumer<File, String> consumer) {
+        TabInfo tab = previewTab != null && openTabs.containsValue(previewTab) ? previewTab : null;
+        if (tab == null && htmlFile != null) tab = openTabs.get(htmlFile);
+        if (tab != null) {
+            consumer.accept(tab.file, tab.textArea.getText());
+            return;
+        }
+        if (htmlFile == null) return;
         try {
-            TabInfo htmlTab = openTabs.get(htmlFile);
-            String content = htmlTab != null ? htmlTab.textArea.getText()
-                : Files.readString(htmlFile.toPath(), StandardCharsets.UTF_8);
-            String cacheBust = "?_t=" + System.currentTimeMillis();
-            content = content.replaceAll("(\\.css)([\"'])", "$1" + cacheBust + "$2");
-            previewPanel.updateContent(htmlFile, content);
+            consumer.accept(htmlFile, Files.readString(htmlFile.toPath(), StandardCharsets.UTF_8));
         } catch (IOException e) {
-            TabInfo htmlTab = openTabs.get(htmlFile);
-            if (htmlTab != null) {
-                String content = htmlTab.textArea.getText();
-                String cacheBust = "?_t=" + System.currentTimeMillis();
-                content = content.replaceAll("(\\.css)([\"'])", "$1" + cacheBust + "$2");
-                previewPanel.updateContent(htmlFile, content);
-            }
+            // Nothing to show
         }
     }
 
@@ -2293,19 +2984,48 @@ public class EditorWindow {
         replaceDialog.setVisible(true);
     }
 
+    /** The paper, orientation and margins chosen in Page Setup, shared by all windows until LayoutLynx quits. */
+    private static java.awt.print.PageFormat pageFormat;
+
+    /**
+     * File > Page Setup: the system's page setup dialog (native on macOS and Windows), for
+     * paper size, orientation and scale. The choice is used by Print.
+     */
     private void showPageSetup() {
-        // TODO: Implement page setup
+        java.awt.print.PrinterJob job = java.awt.print.PrinterJob.getPrinterJob();
+        java.awt.print.PageFormat current = pageFormat != null ? pageFormat : job.defaultPage();
+        java.awt.print.PageFormat chosen = job.pageDialog(current);
+        if (chosen != current) pageFormat = chosen; // the dialog returns the same object when cancelled
     }
 
+    /**
+     * File > Print: the system print dialog (native on macOS and Windows), so the current tab can
+     * go to a printer or, on macOS, be saved as a PDF from the dialog's PDF menu. Each page has the
+     * file name at the top and the page number at the bottom.
+     */
     private void printDocument() {
         TabInfo tab = getActiveTab();
         if (tab == null) return;
-        try {
-            tab.textArea.print();
-        } catch (java.awt.print.PrinterException ex) {
-            JOptionPane.showMessageDialog(frame, "Print error: " + ex.getMessage(),
-                "Print Error", JOptionPane.ERROR_MESSAGE);
-        }
+        String name = tab.file != null ? tab.file.getName() : tab.untitledTitle;
+        java.awt.print.PrinterJob job = java.awt.print.PrinterJob.getPrinterJob();
+        job.setJobName(name);
+        java.awt.print.Printable printable = tab.textArea.getPrintable(
+                new java.text.MessageFormat(name.replace("'", "''").replace("{", "'{'")),
+                new java.text.MessageFormat("Page {0}"));
+        java.awt.print.PageFormat format = job.validatePage(pageFormat != null ? pageFormat : job.defaultPage());
+        job.setPrintable(printable, format);
+        // The no-argument dialog is the operating system's own print dialog where there is one
+        if (!job.printDialog()) return;
+        Thread printing = new Thread(() -> {
+            try {
+                job.print();
+            } catch (java.awt.print.PrinterException ex) {
+                SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(frame,
+                        "Print error: " + ex.getMessage(), "Print Error", JOptionPane.ERROR_MESSAGE));
+            }
+        }, "LayoutLynx-print");
+        printing.setDaemon(true);
+        printing.start();
     }
 
     private void switchWindow(int direction) {
@@ -2475,6 +3195,11 @@ public class EditorWindow {
             }
         }
 
+        // Status bar under the editor
+        if (statusBar != null) {
+            statusBar.applyTheme(theme.panelBackground, theme.panelForeground, theme.borderColor);
+        }
+
         // Dark mode toggle icon repaint
         if (darkModeToggle != null) {
             darkModeToggle.repaint();
@@ -2592,7 +3317,7 @@ public class EditorWindow {
             return;
         }
 
-        SyntaxChecker.Result result = isCss ? SyntaxChecker.checkCss(text) : SyntaxChecker.checkHtml(text);
+        SyntaxChecker.Result result = isCss ? SyntaxChecker.checkCss(text) : SyntaxChecker.checkHtml(text, preferences.isStrictSyntaxCheck());
 
         List<String[]> decls = new ArrayList<>();
         for (SyntaxChecker.Declaration d : result.declarations) decls.add(new String[]{d.property(), d.value()});
@@ -2718,14 +3443,46 @@ public class EditorWindow {
     // Inner Classes
     // =========================================================================
 
+    /** A small filled triangle used to expand and collapse tree nodes. */
+    private static class DisclosureTriangle implements Icon {
+        private final boolean expanded;
+        private final JComponent owner;
+
+        DisclosureTriangle(boolean expanded, JComponent owner) {
+            this.expanded = expanded;
+            this.owner = owner;
+        }
+
+        @Override public int getIconWidth() { return 12; }
+        @Override public int getIconHeight() { return 12; }
+
+        @Override
+        public void paintIcon(Component c, Graphics g, int x, int y) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(owner.getForeground());
+            int[] xs = expanded ? new int[]{x + 2, x + 10, x + 6} : new int[]{x + 3, x + 3, x + 9};
+            int[] ys = expanded ? new int[]{y + 4, y + 4, y + 9} : new int[]{y + 2, y + 10, y + 6};
+            g2.fillPolygon(xs, ys, 3);
+            g2.dispose();
+        }
+    }
+
     /** Data stored in tree nodes. */
     static class FileNodeData {
         final String displayName;
         final File file;
+        /** True for a file shown only because it is its own ancestor (a circular import). */
+        final boolean cycle;
 
         FileNodeData(String displayName, File file) {
+            this(displayName, file, false);
+        }
+
+        FileNodeData(String displayName, File file, boolean cycle) {
             this.displayName = displayName;
             this.file = file;
+            this.cycle = cycle;
         }
 
         @Override

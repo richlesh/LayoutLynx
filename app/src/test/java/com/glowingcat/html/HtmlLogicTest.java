@@ -240,7 +240,7 @@ public class HtmlLogicTest {
         HtmlText.ToHtmlOptions o = new HtmlText.ToHtmlOptions(true, true, true, false, false);
         String out = HtmlText.textToHtml("Tom & Jerry <3\nsecond line\n\nSee https://x.com/a?b=1&c=2.", o);
         assertEquals("<p>Tom &amp; Jerry &lt;3<br>\nsecond line</p>\n<p>See <a href=\"https://x.com/a?b=1&amp;c=2\">https://x.com/a?b=1&amp;c=2</a>.</p>", out);
-        assertEquals("<p>caf&#233;</p>", HtmlText.textToHtml("caf\u00e9", new HtmlText.ToHtmlOptions(true, false, false, true, false)));
+        assertEquals("<p>caf&eacute;</p>", HtmlText.textToHtml("caf\u00e9", new HtmlText.ToHtmlOptions(true, false, false, true, false)));
         assertEquals("a<br />\nb", HtmlText.textToHtml("a\nb", new HtmlText.ToHtmlOptions(false, true, false, false, true)));
     }
 
@@ -312,5 +312,31 @@ public class HtmlLogicTest {
         assertTrue(HtmlChecks.accessibility(good).isEmpty());
         assertNotNull(HtmlChecks.accessibility("<img src=a>"));
         assertEquals(1, HtmlChecks.accessibility("<img src=a>").size());
+    }
+
+    @Test
+    public void nonAsciiCharactersUseNamedEntitiesWhenOneExistsAndHexOtherwise() {
+        HtmlText.ToHtmlOptions o = new HtmlText.ToHtmlOptions(false, false, false, true, false);
+        assertEquals("&copy; &eacute; &mdash; &euro; &alpha;", HtmlText.textToHtml("\u00a9 \u00e9 \u2014 \u20ac \u03b1", o));
+        assertEquals("&#x1F600; &#x4E2D;", HtmlText.textToHtml("\uD83D\uDE00 \u4e2d", o));
+        assertEquals("&#xE9; &#xA9; &amp; &lt;", HtmlText.textToHtml("\u00e9 \u00a9 & <",
+                new HtmlText.ToHtmlOptions(false, false, false, true, true)));
+        assertEquals("\u00e9 &amp;", HtmlText.textToHtml("\u00e9 &", new HtmlText.ToHtmlOptions(false, false, false, false, false)));
+    }
+
+    @Test
+    public void namedEntitiesFromTheTableAreDecoded() {
+        assertEquals("\u00e9 \u03b1 \u2014", HtmlText.decodeEntities("&eacute; &alpha; &mdash;"));
+    }
+
+    @Test
+    public void wrappingASelectionKeepsItsLineBreaksAndSpacesExactly() {
+        String sel = "  line one\n\n\tline two  \r\n";
+        Map<String, String> attrs = new LinkedHashMap<>();
+        attrs.put("class", "note");
+        HtmlEdit.Edit e = HtmlEdit.element("div", attrs, "", sel, 5, 5 + sel.length(), false);
+        assertEquals("<div class=\"note\">" + sel + "</div>", e.text());
+        assertEquals(5, e.offset());
+        assertEquals(sel.length(), e.length());
     }
 }

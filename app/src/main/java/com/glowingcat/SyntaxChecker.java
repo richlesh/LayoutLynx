@@ -357,6 +357,8 @@ final class SyntaxChecker {
         "html", "head", "body", "p", "li", "dt", "dd", "option", "optgroup",
         "tr", "td", "th", "thead", "tbody", "tfoot", "colgroup", "caption", "rb", "rt", "rtc", "rp");
 
+    private static final Set<String> STRUCTURE_ELEMENTS = Set.of("html", "head", "body");
+
     /** Elements whose content is raw text (not parsed for tags). */
     private static final Set<String> RAW_TEXT = Set.of("script", "style", "textarea", "title", "xmp");
 
@@ -389,9 +391,19 @@ final class SyntaxChecker {
 
     /** Checks an HTML document, including CSS in &lt;style&gt; blocks and style attributes. */
     static Result checkHtml(String html) {
+        return checkHtml(html, false);
+    }
+
+    /**
+     * Checks HTML. In strict mode every element that has an end tag in the source must have one,
+     * so the end tags HTML lets you leave out (p, li, td, tr, head, body and so on) are flagged
+     * as warnings when they are missing.
+     */
+    static Result checkHtml(String html, boolean strict) {
         Result result = new Result();
         Deque<OpenElement> stack = new ArrayDeque<>();
         Map<String, Integer> ids = new HashMap<>();
+        Map<String, Integer> misnested = new HashMap<>(); // elements closed too early by an outer end tag
         int n = html.length();
         int i = 0;
 
@@ -452,7 +464,7 @@ final class SyntaxChecker {
                     result.error(tagStart, "</" + rawName + "> is not allowed: <" + name + "> is a void element with no end tag");
                     continue;
                 }
-                closeElement(stack, name, rawName, tagStart, html, result);
+                closeElement(stack, name, rawName, tagStart, html, result, strict, misnested);
                 continue;
             }
 
@@ -473,7 +485,11 @@ final class SyntaxChecker {
                 String top = stack.peek().name();
                 Set<String> closers = IMPLICITLY_CLOSED_BY.get(top);
                 if ((top.equals("p") && CLOSES_P.contains(name)) || (closers != null && closers.contains(name))) {
-                    stack.pop();
+                    OpenElement closed = stack.pop();
+                    if (strict) {
+                        result.warning(closed.offset(), "Missing </" + closed.name() + ">: <" + closed.name()
+                            + "> is closed implicitly by <" + name + "> on line " + lineNumber(html, tagStart));
+                    }
                 } else {
                     break;
                 }
@@ -510,6 +526,9 @@ final class SyntaxChecker {
             OpenElement open = stack.pop();
             if (!OPTIONAL_END.contains(open.name())) {
                 result.error(open.offset(), "Unclosed <" + open.name() + ">: missing </" + open.name() + ">");
+            } else if (strict) {
+                result.warning(open.offset(), "Missing </" + open.name() + ">: <" + open.name()
+                    + "> is never closed");
             }
         }
         return result;
@@ -523,13 +542,21 @@ final class SyntaxChecker {
     }
 
     private static void closeElement(Deque<OpenElement> stack, String name, String rawName, int offset,
-                                     String html, Result result) {
+                                     String html, Result result, boolean strict,
+                                     Map<String, Integer> misnested) {
         boolean found = false;
         for (OpenElement e : stack) {
             if (e.name().equals(name)) { found = true; break; }
         }
         if (!found) {
-            if (!OPTIONAL_END.contains(name)) {
+            // html, head and body are often closed by the parser itself, so a late end tag for them is let go.
+            // Any other element, including <p> and <li>, has a stray end tag that browsers do not ignore.
+            Integer early = misnested.get(name);
+            if (early != null && early > 0) {
+                misnested.put(name, early - 1);
+                result.error(offset, "Improper nesting: </" + rawName + "> comes too late, <" + name
+                    + "> was already closed by an outer end tag. Close elements in the reverse order they were opened");
+            } else if (!STRUCTURE_ELEMENTS.contains(name)) {
                 result.error(offset, "Unexpected end tag </" + rawName + ">: no open <" + name + "> to close");
             }
             return;
@@ -538,8 +565,12 @@ final class SyntaxChecker {
             OpenElement top = stack.pop();
             if (top.name().equals(name)) return;
             if (!OPTIONAL_END.contains(top.name())) {
-                result.error(top.offset(), "Unclosed <" + top.name() + ">: closed implicitly by </" + rawName
-                    + "> on line " + lineNumber(html, offset));
+                result.error(top.offset(), "Improper nesting: <" + top.name() + "> is not closed before </" + rawName
+                    + "> on line " + lineNumber(html, offset) + ". Close elements in the reverse order they were opened");
+                misnested.merge(top.name(), 1, Integer::sum);
+            } else if (strict) {
+                result.warning(top.offset(), "Missing </" + top.name() + ">: <" + top.name()
+                    + "> is closed implicitly by </" + rawName + "> on line " + lineNumber(html, offset));
             }
         }
     }

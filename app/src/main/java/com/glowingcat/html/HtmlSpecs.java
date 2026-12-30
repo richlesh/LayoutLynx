@@ -53,6 +53,7 @@ public final class HtmlSpecs {
 
     static {
         // Head
+        container("title", true, "Title");
         container("base", false, null, "href:url", "target=_blank,_self,_parent,_top");
         container("link", false, null, "rel=stylesheet,icon,alternate,preload,canonical,author,license,next,prev",
                 "href:url", "type", "media", "hreflang", "sizes", "crossorigin=anonymous,use-credentials");

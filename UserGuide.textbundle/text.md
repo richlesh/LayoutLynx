@@ -73,7 +73,7 @@ The window is split into up to four panes, with a toolbar across the top.
 | Preview | Right of the editor | Shows the rendered page and a **Responsive** width bar. |
 | AI chat | Far right | The AI assistant. |
 
-Drag the dividers between panes to resize them. LayoutLynx remembers the window size, the divider positions, and whether the preview and AI panels are shown. The default window is 1400 by 800 pixels. The window title is **LayoutLynx - filename.html** once a page is open.
+Drag the dividers between panes to resize them. LayoutLynx remembers the window size, the divider positions, and whether the preview and AI panels are shown. The default window is 1400 by 800 pixels. The window title names the current tab, the file that Save, Save As, Close and Print act on, followed by the open page in parentheses when that is a different file, for example **styles.css - LayoutLynx (index.html)**. A bullet (**•**) starts the title while the current tab has unsaved changes.
 
 ### The Toolbar
 
@@ -97,16 +97,20 @@ A highlighted toggle uses the **Button Highlight** color from [Settings](#settin
 The file tree shows how the open page is built from files. The first line is the HTML file itself. Beneath it:
 
 1. **Local (inline styles)** comes first. It stands for the `<style>` blocks and `style` attributes in the HTML file. Any stylesheet that those blocks `@import` is listed under it.
-2. Each stylesheet linked from the page follows, **in reverse order of the `<link>` tags**. A stylesheet linked later in the page wins ties over one linked earlier, so the tree lists the strongest layer first, just under "Local".
-3. A stylesheet's own `@import`ed files are nested beneath it.
+2. Everything else follows, sorted by name ignoring case, with **stylesheets first, then scripts, then HTML pages**. The same order is used at every level.
+3. A stylesheet's own `@import`ed files are nested beneath it. Click the small triangle to the left of a file to show or hide the files under it. If a file imports one of its own ancestors, that file is listed again, **grayed out**, with no triangle. It cannot be selected or opened, and its tooltip says it is a circular `@import`.
+4. Scripts the page loads from local files with `<script src="...">` are listed. Web addresses are not listed.
+5. Other HTML pages that the page links to with `<a href="...">` are listed if they are in the same folder as the first page or a folder below it. Each linked page has its own stylesheets, scripts and links under it, filled in when you expand it. A page that links back to one of its own ancestors is shown grayed out, as for `@import`.
 
-Click any line to open that file in a tab, or to switch to its tab if it is already open. Choosing **Local (inline styles)** switches to the HTML file. A bullet (**•**) appears before the name of any file that has unsaved changes, in the tree and on its editor tab.
+When you save an HTML file, the tree is rebuilt, keeping the lines you had expanded, so newly linked stylesheets and scripts appear and removed ones disappear.
+
+Double-click any line (or select it and press **Enter**) to open that file in a tab, or to switch to its tab if it is already open. This also reopens a tab you closed. Choosing **Local (inline styles)** switches to the HTML file. A bullet (**•**) appears before the name of any file that has unsaved changes, in the tree and on its editor tab.
 
 ![File tree for the demo project, fully expanded](assets/file_tree.png)
 
 ### Editor Tabs
 
-Each open file has a tab. The editor provides:
+Each open file has a tab. Drag a tab left or right to change the order. Click the **X** on a tab to close it. If the file has unsaved changes, LayoutLynx asks **Save changes to *filename*?** with **Yes**, **No**, and **Cancel**. **Cancel**, or a cancelled Save As, keeps the tab open. To bring a closed tab back, double-click its file in the [file tree](#the-file-tree). The editor provides:
 
 - **Syntax highlighting** and **code folding** (fold markers in the left margin) for HTML and CSS.
 - **Line numbers** in the left margin.
@@ -115,7 +119,22 @@ Each open file has a tab. The editor provides:
 - **Property and value completion** in CSS files, see [CSS Auto-Completion](#css-auto-completion).
 - **Selector specificity tooltips** in CSS files, see [Specificity Tooltips](#specificity-tooltips).
 
-Tabs are marked **•** when modified. LayoutLynx reads and writes files as UTF-8. If a file uses Windows (CRLF) line endings, it is edited with plain line feeds and written back with CRLF, so the file keeps its original line endings.
+Tabs are marked **•** when modified. Files are edited with plain line feeds and saved with the encoding and line endings shown in the [status bar](#the-status-bar), which start as the file's own.
+
+### The Status Bar
+
+A strip under the editor tabs describes the current tab. From left to right:
+
+| Item | What it shows |
+|------|---------------|
+| **L: 12  C: 5** | The line and character of the insertion point. When text is selected, it is the end of the selection. |
+| **HTML**, **CSS** or **JavaScript** | The syntax highlighting mode. Click it to choose another. This changes the colors only. |
+| **Encoding** (for example **UTF-8**) | The character encoding the file is saved in. Click it to choose another, such as UTF-16, ISO Latin-1 or Windows Latin-1. Choosing one marks the file as changed, and the next save writes it in that encoding. If the text has characters the encoding cannot hold, you are asked before they are saved as `?`. |
+| **Unix (LF)**, **Legacy Mac (CR)** or **Windows (CRLF)** | The line endings written when the file is saved. Click to choose another. Choosing one marks the file as changed. |
+| Document icon with counts | Characters, words and lines of the whole document, shown with an outlined page icon. With text selected, the counts are for the selection and the icon is solid. |
+| **Saved:** | When the file was last saved, as `yyyy/MM/dd hh:mm am/pm`. A new file that has not been saved shows **not yet**. |
+
+When LayoutLynx opens a file, it reads a byte order mark if there is one. Otherwise it uses UTF-8 if the bytes are valid UTF-8, and Windows Latin-1 if not. It keeps the line endings the file used.
 
 ### The Preview Pane
 
@@ -164,13 +183,17 @@ On macOS these items appear in the application menu next to the Apple menu (Abou
 
 | Item | Shortcut | What it does |
 |------|----------|--------------|
-| **New** | **Cmd+N** | Opens a new, empty window with a blank **Untitled.css** tab. |
+| **New > HTML** | **Cmd+N** | Adds an **Untitled.html** tab holding a skeleton HTML5 document with `html`, `head` and `body` elements. |
+| **New > CSS** | | Adds an **Untitled.css** tab holding a simple stylesheet with an `html` selector and a `font-family`. |
+| **New > JavaScript** | | Adds an **Untitled.js** tab that starts with a comment giving a description, your user name as author, and today's date. |
 | **Open...** | **Cmd+O** | Opens an HTML or CSS file (see below). |
-| **Close** | **Cmd+W** | Closes this window. Asks to save each file with changes. |
+| **Close** | **Cmd+W** | Closes the current tab. Asks to save it first if it has changes. |
+| **Close Window** | **Cmd+Shift+W** | Closes this window. Asks to save each file with changes. |
 | **Save** | **Cmd+S** | Saves the current tab. A new file asks for a name first. |
 | **Save As...** | **Cmd+Shift+S** | Saves the current tab under a new name or location. |
-| **Page Setup...** | | Present in the menu but does nothing in this version. |
-| **Print...** | **Cmd+P** | Prints the text of the current tab using the system print dialog. |
+| **Refresh TOC** | | Rebuilds the [file tree](#the-file-tree) from the saved files. If any open file has unsaved changes, asks whether to save them first: **Yes** saves them, **No** builds the tree from what is on disk, and **Cancel** stops. |
+| **Page Setup...** | | Opens the system page setup dialog to choose the paper size, orientation and scale used by **Print**. The choice lasts until you quit. |
+| **Print...** | **Cmd+P** | Prints the text of the current tab from the system print dialog, with the file name at the top of each page and the page number at the bottom. Choose a printer, or on macOS use the **PDF** menu in the dialog to save a PDF. |
 
 **How Open works.**
 
@@ -194,6 +217,7 @@ On macOS these items appear in the application menu next to the Apple menu (Abou
 | **Convert Spaces to Tabs** | | Replaces each run of the tab width in spaces at the **start of a line** with a tab character. Spaces in the middle of a line are left alone. |
 | **Tidy Document** | **Cmd+Shift+T** | Reformats the current HTML or CSS file. See [Tidy Document](#tidy-document). |
 | **Check Syntax** | **Cmd+Shift+C** | Looks for errors in the current HTML or CSS file. See [Check Syntax](#check-syntax). |
+| **Strict Check Syntax (require end tags)** | | A check mark makes Check Syntax also warn about end tags that HTML lets you leave out. Remembered between runs. |
 
 ### Search Menu
 
@@ -253,7 +277,7 @@ The HTML menu edits and inserts tags without typing them. It is enabled only whe
 | **Balance Tags** | Selects the content of the element around the caret. Choose it again to select the whole element, and again to select its parent. |
 | **Document Type** | Changes the declaration at the top of the file: HTML5, HTML 4.01 (Strict, Transitional, Frameset), or XHTML 1.0 (Strict, Transitional, Frameset) or 1.1. The current type is checked. For XHTML the `xmlns` attribute is added to `<html>`, and for the others it is removed. |
 | **Character Set** | Changes the `<meta>` character set, for example UTF-8, ISO-8859-1, or Shift_JIS. The current one is checked. |
-| **Head Elements** | `base`, `link`, `meta`, `script`, `noscript`, `style`. |
+| **Head Elements** | `title`, `base`, `link`, `meta`, `script`, `noscript`, `style`. |
 | **Block Elements** | Paragraph, Div, Horizontal Rule, H1 to H6, Address, Blockquote, Center, Deleted Text, Inserted Text, Pre. |
 | **Lists** | Ordered, Unordered, Definition, Menu, and Directory lists, plus **List Item** and **List Items**. |
 | **Tables** | Table, Row, TD, TH, Caption, ColGroup, Col, THead, TBody, TFoot. **Create Table Shell...** builds a table with the rows and columns you choose. **Convert to Table...** turns the selected text into a table. |
@@ -263,8 +287,8 @@ The HTML menu edits and inserts tags without typing them. It is enabled only whe
 | **Font Style Elements** | Big, Small, Bold, Italic, Strike-through, Teletype Text, Underline. |
 | **Frames** | Frameset, Frames, No Frames. |
 | **Check** | **Document Syntax** runs [Check Syntax](#check-syntax). **Document Links** checks links to files and anchors, and optionally web links. **Check Accessibility** reports missing alt text, form labels, page language and title, table headers, and skipped heading levels. Each report is a window; click a problem to jump to it. |
-| **Utilities** | **Format...** is the same as [Tidy Document](#tidy-document). **Convert Text to HTML...** and **Convert HTML to Text...** convert the selection, or the whole file if nothing is selected, in place or to the clipboard. **Convert tags to Uppercase** and **Convert tags to Lowercase** change the case of tag names. |
-| **Tidy** | **Clean Document...** lowercases tags and attributes, removes trailing spaces and extra blank lines and empty elements, and can change `<b>` and `<i>` to `<strong>` and `<em>`, remove `<font>` tags, and remove comments. Text inside `pre`, `textarea`, `script` and `style` is left alone. **Reflow Document...** re-wraps the text at the column you choose and re-indents the markup. |
+| **Utilities** | **Convert Text to HTML...** and **Convert HTML to Text...** convert the selection, or the whole file if nothing is selected, in place or to the clipboard. **Convert tags to Uppercase** and **Convert tags to Lowercase** change the case of tag names. |
+| **Tidy** | **Clean Document...** lowercases tags and attributes, removes trailing spaces and extra blank lines and empty elements, and can change `<b>` and `<i>` to `<strong>` and `<em>`, remove `<font>` tags, and remove comments. Text inside `pre`, `textarea`, `script` and `style` is left alone. **Reflow Document...** reformats the whole file and asks for the same options as [Tidy Document](#tidy-document). |
 | **Preview** | Opens the saved page in other browsers: **All Running Browsers**, or one of the installed browsers listed. |
 
 Each change is a single step that **Undo** can reverse.
@@ -401,7 +425,9 @@ If no problems are found, a message says **No syntax problems found in *filename
 
 **CSS checks** cover: unclosed or unmatched braces, brackets, and parentheses; unclosed comments and strings; a missing selector before `{`; at-rules that do not end properly; a missing `:` in a declaration; invalid property names; a missing value; a missing `;` between declarations. Property names, values, and selectors are then also **validated against the preview's browser engine**, which reports warnings for **Unknown property**, **Invalid value**, and **Invalid selector**. If that validation cannot run, the window says **Property and selector validation was unavailable.**
 
-**HTML checks** cover: unclosed comments, tags, and quoted attribute values; end tags with no matching start tag; end tags on void elements such as `<br>`; elements closed implicitly by an outer end tag; duplicate attributes; attributes with no value after `=`; stray `<` characters (a warning); self-closing syntax on non-void elements (a warning); and duplicate `id` values (a warning).
+**HTML checks** cover: unclosed comments, tags, and quoted attribute values; end tags with no matching start tag; end tags on void elements such as `<br>`; improper nesting, where an outer end tag closes an element that is still open inside it, as in `<b><i>text</b></i>` (reported at both `<i>` and the late `</i>`); duplicate attributes; attributes with no value after `=`; stray `<` characters (a warning); self-closing syntax on non-void elements (a warning); and duplicate `id` values (a warning).
+
+**Strict mode.** HTML lets you leave out some end tags, such as `</p>`, `</li>`, `</td>`, `</tr>`, `</head>` and `</body>`. Check **Edit > Strict Check Syntax (require end tags)** to get a warning for each one that is missing, for example `Missing </p>: <p> is closed implicitly by <p> on line 12`. The setting is remembered, and it applies only to HTML.
 
 ![Check Syntax window listing an unclosed brace and an unknown property](assets/check_syntax.png)
 
@@ -765,7 +791,7 @@ LayoutLynx is written in Java 21. It uses Swing for the editor and dialogs, Java
 |---------|-----------|
 | The preview does not show my CSS change | The preview reads stylesheets from disk. Save the CSS file (**Cmd+S** / **Ctrl+S**). Changes to the HTML tab show immediately without saving. |
 | The preview is blank or missing | Click the eye button in the toolbar to show it, and make sure an HTML file is open. A window with only **Untitled.css** has nothing to preview. |
-| A stylesheet I just linked is not in the file tree | Click **Reload All Documents** (the circular arrow) to rebuild the tree and tabs. |
+| A stylesheet I just linked is not in the file tree | Save the HTML file, or click **Reload All Documents** (the circular arrow), to rebuild the tree. |
 | I want to see how the page looks on a phone | Use the **Responsive** bar above the preview and choose **320**. |
 | Clicking an element opens no window | Click directly on an element with content. Clicks on empty space or plain text nodes may return nothing. |
 | Clicking a row in the style inspector does not jump to the code | Rows with the Source **browser default**, **inherited**, or **inline style** have no rule to jump to. Rules from a stylesheet that is not in the project folder next to the HTML file cannot be found either. |

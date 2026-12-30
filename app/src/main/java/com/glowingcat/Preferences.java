@@ -99,6 +99,7 @@ public class Preferences {
 
     /** Whether the preview pane is visible. */
     private boolean previewVisible = true;
+    private boolean strictSyntaxCheck = false;
 
     /** Whether the AI chat pane is visible. */
     private boolean aiVisible = true;
@@ -205,6 +206,8 @@ public class Preferences {
     public void setEditorPreviewDivider(int editorPreviewDivider) { this.editorPreviewDivider = editorPreviewDivider; }
     public int getMainDivider() { return mainDivider; }
     public void setMainDivider(int mainDivider) { this.mainDivider = mainDivider; }
+    public boolean isStrictSyntaxCheck() { return strictSyntaxCheck; }
+    public void setStrictSyntaxCheck(boolean strictSyntaxCheck) { this.strictSyntaxCheck = strictSyntaxCheck; }
     public boolean isPreviewVisible() { return previewVisible; }
     public void setPreviewVisible(boolean previewVisible) { this.previewVisible = previewVisible; }
     public boolean isAiVisible() { return aiVisible; }

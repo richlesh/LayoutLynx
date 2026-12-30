@@ -25,7 +25,7 @@ public final class HtmlText {
     private static final Pattern URL = Pattern.compile("(https?://[^\\s<>\"]+)");
 
     public static String textToHtml(String text, ToHtmlOptions o) {
-        String s = escape(text, o.numericEntities());
+        String s = escape(text, o.numericEntities(), o.xhtml());
         if (o.linkify()) s = linkify(s);
         String br = o.xhtml() ? "<br />" : "<br>";
         String[] paras = o.paragraphs() ? s.strip().split("(?:\\R[ \\t]*){2,}") : new String[]{s};
@@ -39,7 +39,39 @@ public final class HtmlText {
         return String.join("\n", out);
     }
 
-    private static String escape(String text, boolean numeric) {
+    /** Named references (name to code point), read from the html-entities.txt resource. */
+    private static final Map<Integer, String> NAME_OF = new java.util.HashMap<>();
+    private static final Map<String, Integer> NAMED = loadNamedEntities();
+
+    private static Map<String, Integer> loadNamedEntities() {
+        Map<String, Integer> map = new java.util.LinkedHashMap<>();
+        try (java.io.InputStream in = HtmlText.class.getClassLoader().getResourceAsStream("html-entities.txt")) {
+            if (in != null) {
+                for (String line : new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).split("\\R")) {
+                    int eq = line.indexOf('=');
+                    if (line.startsWith("#") || eq < 0) continue;
+                    int cp = Integer.parseInt(line.substring(eq + 1).trim());
+                    map.put(line.substring(0, eq).trim(), cp);
+                    NAME_OF.putIfAbsent(cp, line.substring(0, eq).trim());
+                }
+            }
+        } catch (java.io.IOException | NumberFormatException e) {
+            // Without the table every character is written as a hex reference
+        }
+        return map;
+    }
+
+    /**
+     * The named reference for a character when there is one (&amp;eacute;), otherwise a hex one
+     * (&amp;#x1F600;). XHTML gets hex references only, because XML has no named references other
+     * than amp, lt, gt, quot and apos unless a DTD is loaded.
+     */
+    public static String entityFor(int codePoint, boolean xhtml) {
+        String name = xhtml ? null : NAME_OF.get(codePoint);
+        return name != null ? "&" + name + ";" : "&#x" + Integer.toHexString(codePoint).toUpperCase(Locale.ROOT) + ";";
+    }
+
+    private static String escape(String text, boolean numeric, boolean xhtml) {
         StringBuilder sb = new StringBuilder();
         text.codePoints().forEach(cp -> {
             switch (cp) {
@@ -47,7 +79,7 @@ public final class HtmlText {
                 case '<' -> sb.append("&lt;");
                 case '>' -> sb.append("&gt;");
                 default -> {
-                    if (numeric && cp > 126) sb.append("&#").append(cp).append(';');
+                    if (numeric && cp > 126) sb.append(entityFor(cp, xhtml));
                     else sb.appendCodePoint(cp);
                 }
             }
@@ -102,7 +134,10 @@ public final class HtmlText {
             try {
                 if (name.startsWith("#x") || name.startsWith("#X")) rep = new String(Character.toChars(Integer.parseInt(name.substring(2), 16)));
                 else if (name.startsWith("#")) rep = new String(Character.toChars(Integer.parseInt(name.substring(1))));
-                else rep = ENTITIES.get(name);
+                else {
+                    rep = ENTITIES.get(name);
+                    if (rep == null && NAMED.containsKey(name)) rep = new String(Character.toChars(NAMED.get(name)));
+                }
             } catch (IllegalArgumentException e) {
                 rep = null;
             }

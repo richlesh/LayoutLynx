@@ -168,6 +168,7 @@ public final class HtmlMenu {
 
     private JMenu headMenu() {
         JMenu m = new JMenu("Head Elements");
+        headTag(m, "Title...", "title");
         headTag(m, "Base...", "base");
         headTag(m, "Link...", "link");
         headTag(m, "Meta...", "meta");
@@ -309,7 +310,6 @@ public final class HtmlMenu {
 
     private JMenu utilitiesMenu() {
         JMenu m = new JMenu("Utilities");
-        add(m, "Format...", host::format);
         add(m, "Convert Text to HTML...", this::convertTextToHtml);
         add(m, "Convert HTML to Text...", this::convertHtmlToText);
         add(m, "Convert tags to Uppercase", () -> convertTagCase(true));
@@ -320,7 +320,7 @@ public final class HtmlMenu {
     private JMenu tidyMenu() {
         JMenu m = new JMenu("Tidy");
         add(m, "Clean Document...", this::cleanDocument);
-        add(m, "Reflow Document...", this::reflowDocument);
+        add(m, "Reflow Document...", host::format);
         return m;
     }
 
@@ -487,11 +487,12 @@ public final class HtmlMenu {
         String content = "";
         String wrapped = sel;
         if (dialog) {
-            TagDialog.Result r = TagDialog.show(host.frame(), spec, null, sel, baseDir());
+            // With a selection the element wraps it exactly as it is: the text is not put in the
+            // dialog, where it could be large and would lose its line breaks
+            TagDialog.Result r = TagDialog.show(host.frame(), spec, null, sel.isEmpty() ? "" : null, baseDir());
             if (r == null) return;
             attrs = r.attributes();
             content = r.content();
-            wrapped = "";
         }
         HtmlEdit.Edit edit = HtmlEdit.element(tag, attrs, content, wrapped, s, e, xhtml);
         if (head && sel.isEmpty()) {
@@ -720,7 +721,7 @@ public final class HtmlMenu {
         JCheckBox paragraphs = d.addCheck("Blank lines separate paragraphs (<p>)", true);
         JCheckBox breaks = d.addCheck("Line breaks become <br>", true);
         JCheckBox links = d.addCheck("Make web addresses into links", false);
-        JCheckBox numeric = d.addCheck("Write non-ASCII characters as &#...; entities", false);
+        JCheckBox numeric = d.addCheck("Write non-ASCII characters as entities (named when there is one, otherwise hex)", false);
         if (!d.showDialog()) return;
         String sel = selected(a);
         String source = sel.isEmpty() ? a.getText() : sel;
@@ -767,26 +768,6 @@ public final class HtmlMenu {
         String cleaned = HtmlText.clean(a.getText(), new HtmlText.CleanOptions(lower.isSelected(), trim.isSelected(),
                 blank.isSelected(), empty.isSelected(), comments.isSelected(), font.isSelected(), strong.isSelected()));
         applyText(a, cleaned);
-    }
-
-    private void reflowDocument() {
-        RSyntaxTextArea a = area();
-        if (a == null) return;
-        FormDialog d = new FormDialog(host.frame(), "Reflow Document", "Reflow");
-        d.addNote("Re-wraps the text and re-indents the markup. Existing line breaks in text are not kept.");
-        JSpinner width = d.addNumber("Wrap lines at column:", 80, 20, 400);
-        if (!d.showDialog()) return;
-        String unit = host.indentUnit();
-        boolean tabs = unit.contains("\t");
-        String options = "{\"wrap_line_length\":" + width.getValue() + ",\"preserve_newlines\":false,\"indent_size\":"
-                + (tabs ? 1 : Math.max(1, unit.length())) + ",\"indent_with_tabs\":" + tabs + "}";
-        String formatted = JsBeautifyFormatter.formatHtml(a.getText(), options);
-        if (formatted == null) {
-            info("Reflow Document", "The formatter could not run" + (JsBeautifyFormatter.getInitError() == null ? "."
-                    : ": " + JsBeautifyFormatter.getInitError()));
-            return;
-        }
-        applyText(a, formatted);
     }
 
     // ================================================================ preview

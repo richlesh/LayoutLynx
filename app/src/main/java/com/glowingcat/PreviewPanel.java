@@ -619,6 +619,7 @@ public class PreviewPanel extends JPanel {
                 Platform.runLater(() -> {
                     if (webEngine == null) return;
                     try {
+                        if (htmlFile == null) throw new java.io.IOException("untitled");
                         // Same file:// location as a normal build, so relative links still resolve
                         File tempFile = new File(htmlFile.getParentFile(), ".layoutlynx-preview.html");
                         java.nio.file.Files.writeString(tempFile.toPath(), htmlContent);

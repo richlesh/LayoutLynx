@@ -36,7 +36,8 @@ public final class TagDialog extends FormDialog {
      * Shows the dialog.
      *
      * @param existing   the tag's current attributes (source order), or null for a new element
-     * @param content    initial content text for a new container element; ignored when editing
+     * @param content    initial content text for a new container element; ignored when editing.
+     *                   Null hides the content field, for when the element wraps a selection.
      * @param baseDir    folder used to make chosen file paths relative; may be null
      * @return the entered values, or null if cancelled
      */
@@ -46,7 +47,7 @@ public final class TagDialog extends FormDialog {
         TagDialog d = new TagDialog(owner, title, editing ? "Update" : "Insert", baseDir);
         Map<String, String> known = existing == null ? Map.of() : existing;
 
-        if (!editing && spec.container()) {
+        if (!editing && spec.container() && content != null) {
             d.content = d.addText(spec.contentLabel() + ":", content);
         }
         for (HtmlSpecs.Field f : spec.fields()) d.inputs.put(f, d.addField(f, valueOf(known, f.name())));
