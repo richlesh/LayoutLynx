@@ -133,6 +133,17 @@ public class Preferences {
     /** CSS tidy: blank line between rules. */
     private boolean tidyCssNewlineBetweenRules = true;
 
+    // --- Language servers ---
+
+    /** Whether HTML, CSS and JavaScript tabs use a language server when one is installed. */
+    private boolean lspEnabled = true;
+
+    /** Language server: format the document when it is saved. */
+    private boolean lspFormatOnSave = false;
+
+    /** Language server: organize imports when the document is saved. */
+    private boolean lspOrganizeImportsOnSave = false;
+
     // --- License ---
 
     /** License email address. */
@@ -233,6 +244,15 @@ public class Preferences {
     public void setTidyCssSelectorNewline(boolean v) { this.tidyCssSelectorNewline = v; }
     public boolean isTidyCssNewlineBetweenRules() { return tidyCssNewlineBetweenRules; }
     public void setTidyCssNewlineBetweenRules(boolean v) { this.tidyCssNewlineBetweenRules = v; }
+
+    // --- Language server getters/setters ---
+
+    public boolean isLspEnabled() { return lspEnabled; }
+    public void setLspEnabled(boolean v) { this.lspEnabled = v; }
+    public boolean isLspFormatOnSave() { return lspFormatOnSave; }
+    public void setLspFormatOnSave(boolean v) { this.lspFormatOnSave = v; }
+    public boolean isLspOrganizeImportsOnSave() { return lspOrganizeImportsOnSave; }
+    public void setLspOrganizeImportsOnSave(boolean v) { this.lspOrganizeImportsOnSave = v; }
 
     // --- License getters/setters ---
 

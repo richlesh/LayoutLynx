@@ -27,12 +27,22 @@ public class PreferencesDialog extends JDialog {
     private final Color[] buttonHighlightColor;
     private final JCheckBox useTabsBox;
     private final JSpinner tabSizeSpinner;
+    private final JCheckBox lspEnabledBox;
+    private final JCheckBox lspFormatOnSaveBox;
+    private final JCheckBox lspOrganizeImportsBox;
+    private final Runnable manageLanguageServers;
     private boolean confirmed = false;
 
     private static final Integer[] FONT_SIZES = {8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 24, 28, 32, 36};
 
     public PreferencesDialog(JFrame owner, Preferences prefs) {
+        this(owner, prefs, null);
+    }
+
+    /** {@code manageLanguageServers} runs from the "Manage Language Servers..." button; null hides the button. */
+    public PreferencesDialog(JFrame owner, Preferences prefs, Runnable manageLanguageServers) {
         super(owner, "Preferences", true);
+        this.manageLanguageServers = manageLanguageServers;
 
         String[] fontFamilies = GraphicsEnvironment.getLocalGraphicsEnvironment()
                 .getAvailableFontFamilyNames();
@@ -62,6 +72,9 @@ public class PreferencesDialog extends JDialog {
         buttonHighlightColor = new Color[]{prefs.getButtonHighlightColorObj()};
         useTabsBox = new JCheckBox("Use Tabs", prefs.isUseTabs());
         tabSizeSpinner = new JSpinner(new SpinnerNumberModel(prefs.getTabSize(), 1, 8, 1));
+        lspEnabledBox = new JCheckBox("Enable language servers (HTML, CSS, JavaScript)", prefs.isLspEnabled());
+        lspFormatOnSaveBox = new JCheckBox("Format on save", prefs.isLspFormatOnSave());
+        lspOrganizeImportsBox = new JCheckBox("Organize imports on save", prefs.isLspOrganizeImportsOnSave());
 
         // === Main Panel ===
         JPanel mainPanel = buildPanel();
@@ -200,6 +213,31 @@ public class PreferencesDialog extends JDialog {
         panel.add(new JSeparator(), gbc);
         gbc.insets = new Insets(4, 6, 4, 6);
 
+        // Language servers section
+        gbc.gridy = ++row; gbc.gridx = 0; gbc.gridwidth = 2;
+        JLabel lspHeader = new JLabel("Language Servers");
+        lspHeader.setFont(lspHeader.getFont().deriveFont(Font.BOLD));
+        panel.add(lspHeader, gbc);
+
+        gbc.gridy = ++row; gbc.fill = GridBagConstraints.NONE;
+        panel.add(lspEnabledBox, gbc);
+        gbc.gridy = ++row;
+        panel.add(lspFormatOnSaveBox, gbc);
+        gbc.gridy = ++row;
+        panel.add(lspOrganizeImportsBox, gbc);
+        if (manageLanguageServers != null) {
+            JButton manage = new JButton("Manage Language Servers...");
+            manage.addActionListener(e -> manageLanguageServers.run());
+            gbc.gridy = ++row;
+            panel.add(manage, gbc);
+        }
+
+        // Separator
+        gbc.gridy = ++row; gbc.gridx = 0; gbc.gridwidth = 2; gbc.fill = GridBagConstraints.HORIZONTAL;
+        gbc.insets = new Insets(10, 6, 10, 6);
+        panel.add(new JSeparator(), gbc);
+        gbc.insets = new Insets(4, 6, 4, 6);
+
         // Appearance section
         gbc.gridy = ++row; gbc.gridx = 0; gbc.gridwidth = 2;
         JLabel themeHeader = new JLabel("Appearance");
@@ -250,5 +288,8 @@ public class PreferencesDialog extends JDialog {
         prefs.setHighlightColor(highlightColor[0]);
         prefs.setUseTabs(useTabsBox.isSelected());
         prefs.setTabSize((Integer) tabSizeSpinner.getValue());
+        prefs.setLspEnabled(lspEnabledBox.isSelected());
+        prefs.setLspFormatOnSave(lspFormatOnSaveBox.isSelected());
+        prefs.setLspOrganizeImportsOnSave(lspOrganizeImportsBox.isSelected());
     }
 }
