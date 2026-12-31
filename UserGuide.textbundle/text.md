@@ -133,6 +133,7 @@ A strip under the editor tabs describes the current tab. From left to right:
 | **Unix (LF)**, **Legacy Mac (CR)** or **Windows (CRLF)** | The line endings written when the file is saved. Click to choose another. Choosing one marks the file as changed. |
 | Document icon with counts | Characters, words and lines of the whole document, shown with an outlined page icon. With text selected, the counts are for the selection and the icon is solid. |
 | **Saved:** | When the file was last saved, as `yyyy/MM/dd hh:mm am/pm`. A new file that has not been saved shows **not yet**. |
+| Language server | For HTML, CSS and JavaScript files: the number of errors and warnings the [language server](#language-servers) found, or its last message. Hidden when there is nothing to show. |
 
 When LayoutLynx opens a file, it reads a byte order mark if there is one. Otherwise it uses UTF-8 if the bytes are valid UTF-8, and Windows Latin-1 if not. It keeps the line endings the file used.
 
@@ -304,6 +305,24 @@ Each change is a single step that **Undo** can reverse.
 | Computer Code | **Cmd+Option+Shift+C** | Emphasis | **Cmd+Option+M** |
 | Strong Emphasis | **Cmd+Option+Shift+M** | Pre | **Cmd+Option+R** |
 | Break | **Cmd+Option+Return** | | |
+
+### Language Server Menu
+
+These items work in an HTML, CSS or JavaScript tab whose [language server](#language-servers) is running. Otherwise they beep.
+
+| Item | Shortcut | What it does |
+|------|----------|--------------|
+| **Complete** | **Ctrl+Space** | Shows the server's completions at the caret. In a CSS rule or an HTML `<style>` block, LayoutLynx's own [CSS completion](#css-auto-completion) is used when it has suggestions. |
+| **Show Signature** | **Ctrl+Shift+Space** | Shows the parameters of the JavaScript function call at the caret. |
+| **Go to Definition** | **F12** | Moves to where the name at the caret is defined, opening the file in a tab if needed. |
+| **Find References** | **Shift+F12** | Lists every use of the name at the caret. Choose one to go there. |
+| **Rename Symbol...** | **F2** | Renames the name at the caret everywhere the server knows. Files open in tabs are changed in the tab, so you can undo it. |
+| **Code Actions...** | **Option+Return** | Lists the server's quick fixes for the caret position. |
+| **Format Document** | **Option+Shift+F** | Formats the document, or the selection, with the server's formatter. |
+| **Organize Imports** | **Option+Shift+O** | Sorts and cleans up JavaScript imports. |
+| **Language Servers...** | | Opens the [Language Servers](#language-servers) dialog. |
+
+On macOS, Ctrl+Space may switch the keyboard input source; turn that shortcut off in System Settings > Keyboard > Keyboard Shortcuts > Input Sources to use it here. On Windows and Linux, use Alt where macOS uses Option.
 
 ### Window Menu
 
@@ -511,6 +530,19 @@ Your choices are remembered for next time. Tidy replaces the file's text and is 
 
 ![Dark mode with invisible characters showing](assets/dark_mode.png)
 
+### Language Servers
+
+A language server is a separate program that understands one language. With one installed, an HTML, CSS or JavaScript tab underlines errors and warnings as you type (hover over the underline to read it), shows help when you hover over a name, and offers the commands in the [Language Server menu](#language-server-menu). Other files, such as JSON or Markdown, never use one.
+
+To install servers, choose **Language Server > Language Servers...** (or **Manage Language Servers...** in [Settings](#settings)). The dialog lists the available servers. Select one and click **Install**; this needs Node.js (`npm`) on your computer. LayoutLynx uses:
+
+- **HTML** and **CSS/SCSS/Less**: from the `vscode-langservers-extracted` package.
+- **JavaScript**: `typescript-language-server`.
+
+The same dialog turns a server on or off and sets its arguments and environment. Servers are shared with other Glowing Cat applications. A server starts when you open a file it handles and stops when you quit LayoutLynx. If a file's server is not installed, the status bar says so, for example **No CSS language server installed: Language Server > Language Servers...**
+
+LayoutLynx's own features keep working beside the server: CSS completion, color swatches, specificity tooltips, Check Syntax and Tidy Document.
+
 ### Settings
 
 Open **Settings...** (**LayoutLynx > Settings...** on Windows and Linux, or **LayoutLynx > Settings...** or Preferences in the application menu on macOS). On macOS the dialog window is titled **Preferences**. The dialog has **OK** and **Cancel** buttons. Changes apply to all open windows.
@@ -523,6 +555,10 @@ Open **Settings...** (**LayoutLynx > Settings...** on Windows and Linux, or **La
 | **Editor** | **Highlight Color** | Color of selected text in the editor. Click the swatch to change it. |
 | **Editor** | **Use Tabs** | Press the Tab key to insert real tab characters instead of spaces. |
 | **Editor** | **Spaces for tab** | Width of a tab, 1 to 8. Default 4. Also used by the two Convert commands. |
+| **Language Servers** | **Enable language servers** | Use a [language server](#language-servers) for HTML, CSS and JavaScript tabs when one is installed. On by default. |
+| **Language Servers** | **Format on save** | Format the document with the language server each time it is saved. Off by default. |
+| **Language Servers** | **Organize imports on save** | Organize JavaScript imports each time the file is saved. Off by default. |
+| **Language Servers** | **Manage Language Servers...** | Opens the [Language Servers](#language-servers) dialog. |
 | **Appearance** | **Theme** | **Light** or **Dark**. |
 | **Appearance** | **Button Highlight** | Color of toggled-on toolbar buttons. |
 
@@ -762,6 +798,7 @@ LayoutLynx keeps its settings in a folder named `glowingcat` inside the `.config
 | `ai-settings.json` | `~/.config/glowingcat/` | AI vendor, model, API key, web search provider and keys, and AI chat fonts. Shared with other Glowing Cat apps. |
 | `generic.yml` | `~/.config/glowingcat/` | The **Generic** AI vendor configuration. |
 | `glowingcat-ai-system-prompt.md`, `glowingcat-ai-prompt.md`, `glowingcat-ai-response.md` | `~/.config/glowingcat/` | The most recent AI system prompt, request, and response, kept for troubleshooting. Overwritten by the next request. |
+| `lsp_servers` | `~/.config/glowingcat/` (`%APPDATA%\glowingcat\` on Windows) | Installed [language servers](#language-servers) and their settings. Shared with other Glowing Cat apps. |
 | AI Config Examples | Desktop | Example Generic vendor configurations, copied the first time the AI chat runs, if you have a Desktop folder. |
 | Your HTML and CSS files | Wherever you saved them | LayoutLynx never moves or copies your files. |
 
