@@ -37,6 +37,8 @@ public class HtmlMenuTest {
                 @Override public String indentUnit() { return "  "; }
                 @Override public void checkSyntax() {}
                 @Override public void format() {}
+                @Override public boolean isStrictSyntaxCheck() { return false; }
+                @Override public void setStrictSyntaxCheck(boolean strict) {}
             }).menu();
         });
     }
@@ -96,6 +98,7 @@ public class HtmlMenuTest {
                 Edit Tag...
                 Close Current Tag
                 Balance Tags
+                Remove Tag
                 ---
                 Document Type >
                   HTML 5
@@ -226,6 +229,8 @@ public class HtmlMenuTest {
                   Document Syntax
                   Document Links
                   Check Accessibility
+                  ---
+                  Strict Check Syntax
                 Utilities >
                   Convert Text to HTML...
                   Convert HTML to Text...

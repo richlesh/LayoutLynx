@@ -215,9 +215,6 @@ On macOS these items appear in the application menu next to the Apple menu (Abou
 | **Select All** | **Cmd+A** | Selects the whole file. |
 | **Convert Tabs to Spaces** | | Replaces every tab character in the file with spaces. The number of spaces is the **Spaces for tab** value in Settings. |
 | **Convert Spaces to Tabs** | | Replaces each run of the tab width in spaces at the **start of a line** with a tab character. Spaces in the middle of a line are left alone. |
-| **Tidy Document** | **Cmd+Shift+T** | Reformats the current HTML or CSS file. See [Tidy Document](#tidy-document). |
-| **Check Syntax** | **Cmd+Shift+C** | Looks for errors in the current HTML or CSS file. See [Check Syntax](#check-syntax). |
-| **Strict Check Syntax (require end tags)** | | A check mark makes Check Syntax also warn about end tags that HTML lets you leave out. Remembered between runs. |
 
 ### Search Menu
 
@@ -272,9 +269,10 @@ The HTML menu edits and inserts tags without typing them. It is enabled only whe
 
 | Item | What it does |
 |------|--------------|
-| **Edit Tag...** | Opens the tag at the caret in a form listing its attributes. Change them and click the button to rewrite the tag. |
-| **Close Current Tag** | Inserts the end tag for the nearest open element at the caret. |
-| **Balance Tags** | Selects the content of the element around the caret. Choose it again to select the whole element, and again to select its parent. |
+| **Edit Tag...** (**Cmd+E**) | Opens the tag at the caret in a form listing its attributes. Change them and click the button to rewrite the tag. |
+| **Close Current Tag** (**Cmd+/**) | Inserts the end tag for the nearest open element at the caret. |
+| **Balance Tags** (**Cmd+Option+Shift+/**) | Selects the content of the element around the caret. Choose it again to select the whole element, and again to select its parent. |
+| **Remove Tag** (**Cmd+Option+/**) | Removes a tag and its matching start or end tag, keeping everything between them. With the insertion point inside a tag, that tag goes. Otherwise the innermost element around the selection or insertion point loses its tags. A tag alone on its line takes the line with it. If no tag fits, the computer beeps. |
 | **Document Type** | Changes the declaration at the top of the file: HTML5, HTML 4.01 (Strict, Transitional, Frameset), or XHTML 1.0 (Strict, Transitional, Frameset) or 1.1. The current type is checked. For XHTML the `xmlns` attribute is added to `<html>`, and for the others it is removed. |
 | **Character Set** | Changes the `<meta>` character set, for example UTF-8, ISO-8859-1, or Shift_JIS. The current one is checked. |
 | **Head Elements** | `title`, `base`, `link`, `meta`, `script`, `noscript`, `style`. |
@@ -286,12 +284,26 @@ The HTML menu edits and inserts tags without typing them. It is enabled only whe
 | **Phrase Elements** | Abbreviation, Acronym, Citation, Computer Code, Defined Term, Deleted Text, Emphasis, Inserted Text, Input Text, Sample Output, Strong Emphasis, Variable. |
 | **Font Style Elements** | Big, Small, Bold, Italic, Strike-through, Teletype Text, Underline. |
 | **Frames** | Frameset, Frames, No Frames. |
-| **Check** | **Document Syntax** runs [Check Syntax](#check-syntax). **Document Links** checks links to files and anchors, and optionally web links. **Check Accessibility** reports missing alt text, form labels, page language and title, table headers, and skipped heading levels. Each report is a window; click a problem to jump to it. |
+| **Check** | **Document Syntax** runs [Check Syntax](#check-syntax). **Document Links** checks links to files and anchors, and optionally web links. **Check Accessibility** reports missing alt text, form labels, page language and title, table headers, and skipped heading levels. Each report is a window; click a problem to jump to it. **Strict Check Syntax**, a check mark, makes Document Syntax also warn about end tags HTML lets you leave out; it is remembered between runs. |
 | **Utilities** | **Convert Text to HTML...** and **Convert HTML to Text...** convert the selection, or the whole file if nothing is selected, in place or to the clipboard. **Convert tags to Uppercase** and **Convert tags to Lowercase** change the case of tag names. |
 | **Tidy** | **Clean Document...** lowercases tags and attributes, removes trailing spaces and extra blank lines and empty elements, and can change `<b>` and `<i>` to `<strong>` and `<em>`, remove `<font>` tags, and remove comments. Text inside `pre`, `textarea`, `script` and `style` is left alone. **Reflow Document...** reformats the whole file and asks for the same options as [Tidy Document](#tidy-document). |
 | **Preview** | Opens the saved page in other browsers: **All Running Browsers**, or one of the installed browsers listed. |
 
 Each change is a single step that **Undo** can reverse.
+
+**Shortcuts for inserting elements.** On Windows and Linux use **Ctrl+Alt** in place of **Cmd+Option**.
+
+| Element | Shortcut | Element | Shortcut |
+|---------|----------|---------|----------|
+| Paragraph | **Cmd+Option+P** | Ordered list | **Cmd+Option+O** |
+| Div | **Cmd+Option+D** | Unordered list | **Cmd+Option+U** |
+| Horizontal Rule | | List Items | **Cmd+Option+L** |
+| H1 to H6 | **Cmd+Option+1** to **6** | Anchor | **Cmd+Option+A** |
+| Blockquote | **Cmd+Option+B** | Image | **Cmd+Option+I** |
+| Center | **Cmd+Option+C** | Span | **Cmd+Option+S** |
+| Computer Code | **Cmd+Option+Shift+C** | Emphasis | **Cmd+Option+M** |
+| Strong Emphasis | **Cmd+Option+Shift+M** | Pre | **Cmd+Option+R** |
+| Break | **Cmd+Option+Return** | | |
 
 ### Window Menu
 
@@ -419,7 +431,7 @@ For a list of selectors separated by commas, the tooltip shows the highest one. 
 
 ### Check Syntax
 
-Choose **Edit > Check Syntax** (**Cmd+Shift+C**) to check the current CSS or HTML tab. For other file types, a message says it works on CSS and HTML only.
+Choose **HTML > Check > Document Syntax** to check the current HTML tab.
 
 If no problems are found, a message says **No syntax problems found in *filename*.** Otherwise a window titled **Check Syntax — *filename* (*n* errors, *n* warnings)** lists the problems as `Line N, Col N   Error: ...` or `Warning: ...`, errors in red. Click a problem to select that line in the editor. The window stays open while you fix things.
 
@@ -427,7 +439,7 @@ If no problems are found, a message says **No syntax problems found in *filename
 
 **HTML checks** cover: unclosed comments, tags, and quoted attribute values; end tags with no matching start tag; end tags on void elements such as `<br>`; improper nesting, where an outer end tag closes an element that is still open inside it, as in `<b><i>text</b></i>` (reported at both `<i>` and the late `</i>`); duplicate attributes; attributes with no value after `=`; stray `<` characters (a warning); self-closing syntax on non-void elements (a warning); and duplicate `id` values (a warning).
 
-**Strict mode.** HTML lets you leave out some end tags, such as `</p>`, `</li>`, `</td>`, `</tr>`, `</head>` and `</body>`. Check **Edit > Strict Check Syntax (require end tags)** to get a warning for each one that is missing, for example `Missing </p>: <p> is closed implicitly by <p> on line 12`. The setting is remembered, and it applies only to HTML.
+**Strict mode.** HTML lets you leave out some end tags, such as `</p>`, `</li>`, `</td>`, `</tr>`, `</head>` and `</body>`. Check **HTML > Check > Strict Check Syntax** to get a warning for each one that is missing, for example `Missing </p>: <p> is closed implicitly by <p> on line 12`. The setting is remembered, and it applies only to HTML.
 
 ![Check Syntax window listing an unclosed brace and an unknown property](assets/check_syntax.png)
 
@@ -443,7 +455,7 @@ This is handy for testing: select a few declarations, press the shortcut to forc
 
 ### Tidy Document
 
-**Edit > Tidy Document** (**Cmd+Shift+T**) reformats the whole current file using the js-beautify engine. A CSS file gets the CSS options and any other tab gets the HTML options. A dialog appears first; click **Tidy** to proceed or **Cancel**.
+**HTML > Tidy > Reflow Document...** reformats the whole current file using the js-beautify engine. A CSS file gets the CSS options and any other tab gets the HTML options. A dialog appears first; click **Tidy** to proceed or **Cancel**.
 
 | Option | Applies to | Meaning |
 |--------|------------|---------|

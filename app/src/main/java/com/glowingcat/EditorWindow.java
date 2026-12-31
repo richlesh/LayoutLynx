@@ -74,6 +74,7 @@ public class EditorWindow {
     /** The HTML tab shown in the preview: the selected one, or the last one selected. */
     private TabInfo previewTab;
     private EditorStatusBar statusBar;
+    private com.glowingcat.html.HtmlMenu htmlMenu;
     /** Counts are recomputed shortly after typing or moving the selection stops, not on every keystroke. */
     private final javax.swing.Timer statsTimer = new javax.swing.Timer(120, e -> {
         TabInfo tab = getActiveTab();
@@ -393,22 +394,6 @@ public class EditorWindow {
         spacesToTabsItem.addActionListener(e -> convertSpacesToTabs());
         editMenu.add(tabsToSpacesItem);
         editMenu.add(spacesToTabsItem);
-        editMenu.addSeparator();
-        JMenuItem tidyItem = new JMenuItem("Tidy Document");
-        tidyItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_T, shortcutMask | KeyEvent.SHIFT_DOWN_MASK));
-        tidyItem.addActionListener(e -> tidyDocument());
-        editMenu.add(tidyItem);
-        JMenuItem checkSyntaxItem = new JMenuItem("Check Syntax");
-        checkSyntaxItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_C, shortcutMask | KeyEvent.SHIFT_DOWN_MASK));
-        checkSyntaxItem.addActionListener(e -> checkSyntax());
-        editMenu.add(checkSyntaxItem);
-        JCheckBoxMenuItem strictItem = new JCheckBoxMenuItem("Strict Check Syntax (require end tags)",
-                preferences.isStrictSyntaxCheck());
-        strictItem.addActionListener(e -> {
-            preferences.setStrictSyntaxCheck(strictItem.isSelected());
-            preferences.save();
-        });
-        editMenu.add(strictItem);
         menuBar.add(editMenu);
 
         // --- Search menu ---
@@ -426,7 +411,7 @@ public class EditorWindow {
         menuBar.add(searchMenu);
 
         // --- HTML menu ---
-        menuBar.add(new com.glowingcat.html.HtmlMenu(new com.glowingcat.html.HtmlMenu.Host() {
+        htmlMenu = new com.glowingcat.html.HtmlMenu(new com.glowingcat.html.HtmlMenu.Host() {
             @Override public RSyntaxTextArea textArea() { return getActiveTextArea(); }
             @Override public Frame frame() { return frame; }
             @Override public File file() {
@@ -438,7 +423,13 @@ public class EditorWindow {
             }
             @Override public void checkSyntax() { EditorWindow.this.checkSyntax(); }
             @Override public void format() { tidyDocument(); }
-        }).menu());
+            @Override public boolean isStrictSyntaxCheck() { return preferences.isStrictSyntaxCheck(); }
+            @Override public void setStrictSyntaxCheck(boolean strict) {
+                preferences.setStrictSyntaxCheck(strict);
+                preferences.save();
+            }
+        });
+        menuBar.add(htmlMenu.menu());
 
         // --- CSS menu ---
         JMenu cssMenu = new JMenu("CSS");
@@ -1387,6 +1378,30 @@ public class EditorWindow {
         FontPreviewDialog.show(frame, font, sources, baseDir, available);
     }
 
+    /**
+     * The editor binds Cmd+/ to toggling a comment and has other bindings of its own; the HTML
+     * menu's shortcuts are switched off in the editor so the menu gets the keys.
+     */
+    private static void freeMenuShortcuts(RSyntaxTextArea textArea) {
+        int mask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
+        InputMap map = textArea.getInputMap(JComponent.WHEN_FOCUSED);
+        map.put(KeyStroke.getKeyStroke(KeyEvent.VK_SLASH, mask), "none");
+        map.put(KeyStroke.getKeyStroke(KeyEvent.VK_E, mask), "none");
+        // Cmd+Option (Ctrl+Alt) letters and digits belong to the HTML menu's insert items
+        int alt = mask | InputEvent.ALT_DOWN_MASK;
+        for (int k : new int[]{KeyEvent.VK_SLASH, KeyEvent.VK_P, KeyEvent.VK_D, KeyEvent.VK_R, KeyEvent.VK_B,
+                KeyEvent.VK_C, KeyEvent.VK_O, KeyEvent.VK_U, KeyEvent.VK_L, KeyEvent.VK_A, KeyEvent.VK_I,
+                KeyEvent.VK_S, KeyEvent.VK_1, KeyEvent.VK_2, KeyEvent.VK_3, KeyEvent.VK_4, KeyEvent.VK_5,
+                KeyEvent.VK_6}) {
+            map.put(KeyStroke.getKeyStroke(k, alt), "none");
+        }
+        map.put(KeyStroke.getKeyStroke(KeyEvent.VK_M, alt), "none");
+        map.put(KeyStroke.getKeyStroke(KeyEvent.VK_SLASH, alt | InputEvent.SHIFT_DOWN_MASK), "none");
+        map.put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, alt), "none");
+        map.put(KeyStroke.getKeyStroke(KeyEvent.VK_C, alt | InputEvent.SHIFT_DOWN_MASK), "none");
+        map.put(KeyStroke.getKeyStroke(KeyEvent.VK_M, alt | InputEvent.SHIFT_DOWN_MASK), "none");
+    }
+
     private void installFontMenu(RSyntaxTextArea textArea) {
         JPopupMenu popup = textArea.getPopupMenu();
         JMenuItem previewFont = new JMenuItem("Preview this Font");
@@ -1446,6 +1461,8 @@ public class EditorWindow {
     private TabInfo createNewTab(String title, String syntaxStyle, File file) {
         RSyntaxTextArea textArea = new RSyntaxTextArea(25, 80);
         installFontMenu(textArea);
+        freeMenuShortcuts(textArea);
+        if (htmlMenu != null) htmlMenu.bindShortcuts(textArea);
         applyWordWrap(textArea);
         textArea.setSyntaxEditingStyle(syntaxStyle);
         textArea.setCodeFoldingEnabled(true);
@@ -1778,6 +1795,8 @@ public class EditorWindow {
 
         RSyntaxTextArea textArea = new RSyntaxTextArea(25, 80);
         installFontMenu(textArea);
+        freeMenuShortcuts(textArea);
+        if (htmlMenu != null) htmlMenu.bindShortcuts(textArea);
         applyWordWrap(textArea);
         textArea.setSyntaxEditingStyle(syntaxStyle);
         textArea.setCodeFoldingEnabled(true);

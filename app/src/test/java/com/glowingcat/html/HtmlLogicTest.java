@@ -339,4 +339,43 @@ public class HtmlLogicTest {
         assertEquals(5, e.offset());
         assertEquals(sel.length(), e.length());
     }
+
+    private static String removeTag(String marked) {
+        // [ and ] mark the selection, | the insertion point
+        int s = marked.indexOf('['), e;
+        String text;
+        if (s >= 0) {
+            text = marked.replace("[", "");
+            e = text.indexOf(']');
+            text = text.replace("]", "");
+        } else {
+            s = marked.indexOf('|');
+            text = marked.replace("|", "");
+            e = s;
+        }
+        HtmlEdit.Edit edit = HtmlEdit.removeTag(text, s, e);
+        return edit == null ? null : edit.applyTo(text);
+    }
+
+    @Test
+    public void removeTagWithTheCaretInATagRemovesItAndItsPartner() {
+        assertEquals("<p>a b c</p>", removeTag("<p>a <b|>b</b> c</p>"));
+        assertEquals("<p>a b c</p>", removeTag("<p>a <b>b</|b> c</p>"));
+        assertEquals("<p>ab</p>", removeTag("<p>a<b|r>b</p>"));
+    }
+
+    @Test
+    public void removeTagWithACaretOrSelectionInTextRemovesTheInnermostElementAroundIt() {
+        assertEquals("<p><b>bo  ld</b></p>", removeTag("<p><b><i>bo | ld</i></b></p>").replace(" | ", "  "));
+        assertEquals("<p><b>x</b></p>", removeTag("<p><b><i>[x]</i></b></p>"));
+        assertEquals("<p>x</p>", removeTag("<p>[<b>x</b>]</p>"));
+        assertEquals(null, removeTag("plain | text"));
+    }
+
+    @Test
+    public void removeTagKeepsTheContentAndDropsLinesThatHeldOnlyATag() {
+        String in = "<body>\n  <div class=\"x\">\n    <p>one</p>\n\n    two  \n  </div>\n</body>";
+        String out = "<body>\n    <p>one</p>\n\n    two  \n</body>";
+        assertEquals(out, removeTag(in.replace("two", "t|wo")).replace("t|wo", "two"));
+    }
 }

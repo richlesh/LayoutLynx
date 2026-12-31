@@ -130,6 +130,72 @@ public final class HtmlEdit {
         return best;
     }
 
+    /**
+     * Remove Tag. With the insertion point strictly inside a tag's text, that tag goes, with its
+     * matching start or end tag if it has one. Otherwise the innermost element that has both tags
+     * and contains the selection (or insertion point) loses its two tags. The content between them
+     * is kept exactly. A tag that is alone on its line takes the whole line with it.
+     *
+     * @return the edit, or null when no tag fits
+     */
+    public static Edit removeTag(String text, int selStart, int selEnd) {
+        List<HtmlScanner.Tag> tags = HtmlScanner.scan(text);
+        List<HtmlScanner.Element> elements = HtmlScanner.elements(tags);
+        HtmlScanner.Tag open = null;
+        HtmlScanner.Tag close = null;
+
+        if (selStart == selEnd) {
+            for (HtmlScanner.Tag t : tags) {
+                if (t.start() >= selStart) break;
+                if (t.isElementTag() && selStart > t.start() && selStart < t.end()) {
+                    open = t;
+                    for (HtmlScanner.Element e : elements) {
+                        if (e.open() == t) { close = e.close(); break; }
+                        if (e.close() == t) { open = e.open(); close = t; break; }
+                    }
+                    break;
+                }
+            }
+        }
+        if (open == null) {
+            HtmlScanner.Element best = null;
+            for (HtmlScanner.Element e : elements) {
+                if (e.close() == null || e.start() > selStart || selEnd > e.end()) continue;
+                if (best == null || e.end() - e.start() < best.end() - best.start()) best = e;
+            }
+            if (best == null) return null;
+            open = best.open();
+            close = best.close();
+        }
+
+        int[] o = wholeLine(text, open.start(), open.end());
+        if (close == null) {
+            return new Edit(o[0], o[1] - o[0], "", 0);
+        }
+        int[] c = wholeLine(text, close.start(), close.end());
+        if (c[0] < o[1]) c[0] = o[1]; // both tags on one line: keep what is between them
+        String inner = text.substring(o[1], c[0]);
+        // Keep the selection on the same text, now that the start tag is gone
+        int a = Math.max(o[1], Math.min(selStart, c[0])) - o[1];
+        int b = Math.max(o[1], Math.min(selEnd, c[0])) - o[1];
+        return new Edit(o[0], c[1] - o[0], inner, a, b - a);
+    }
+
+    /** The range to delete for a tag: its own text, or its whole line when nothing else is on the line. */
+    private static int[] wholeLine(String text, int start, int end) {
+        int lineStart = start;
+        while (lineStart > 0 && (text.charAt(lineStart - 1) == ' ' || text.charAt(lineStart - 1) == '\t')) lineStart--;
+        int lineEnd = end;
+        while (lineEnd < text.length() && (text.charAt(lineEnd) == ' ' || text.charAt(lineEnd) == '\t')) lineEnd++;
+        boolean aloneAtStart = lineStart == 0 || text.charAt(lineStart - 1) == '\n';
+        boolean aloneAtEnd = lineEnd == text.length() || text.charAt(lineEnd) == '\n';
+        if (aloneAtStart && aloneAtEnd) {
+            if (lineEnd < text.length()) lineEnd++; // the line break too
+            return new int[]{lineStart, lineEnd};
+        }
+        return new int[]{start, end};
+    }
+
     /** Start tags with no end tag, and end tags with no start tag, as human-readable problems with offsets. */
     public static List<int[]> unbalanced(String text) {
         List<int[]> problems = new java.util.ArrayList<>();

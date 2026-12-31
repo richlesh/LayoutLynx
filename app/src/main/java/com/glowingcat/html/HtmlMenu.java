@@ -12,6 +12,8 @@ import javax.swing.event.MenuEvent;
 import javax.swing.event.MenuListener;
 import java.awt.*;
 import java.awt.datatransfer.StringSelection;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -43,6 +45,11 @@ public final class HtmlMenu {
 
         /** Runs the editor's existing Tidy dialog. */
         void format();
+
+        /** Whether Check Syntax also flags end tags that HTML lets you leave out. */
+        boolean isStrictSyntaxCheck();
+
+        void setStrictSyntaxCheck(boolean strict);
     }
 
     private final Host host;
@@ -60,10 +67,54 @@ public final class HtmlMenu {
 
     // ================================================================ construction
 
+    /** Cmd on macOS, Ctrl elsewhere. */
+    private static final int MASK = menuMask();
+    /** Cmd+Option on macOS, Ctrl+Alt elsewhere. */
+    private static final int ALT_MASK = MASK | InputEvent.ALT_DOWN_MASK;
+
+    private static int menuMask() {
+        try {
+            return Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
+        } catch (HeadlessException e) {
+            return InputEvent.CTRL_DOWN_MASK; // tests run without a display
+        }
+    }
+
+    /** Makes the menu's shortcuts work from the given editor even when the menu bar does not get the key. */
+    public void bindShortcuts(JComponent editor) {
+        InputMap in = editor.getInputMap(JComponent.WHEN_FOCUSED);
+        ActionMap actions = editor.getActionMap();
+        bindShortcuts(menu, in, actions);
+    }
+
+    private static void bindShortcuts(JMenu m, InputMap in, ActionMap actions) {
+        for (int i = 0; i < m.getItemCount(); i++) {
+            JMenuItem item = m.getItem(i);
+            if (item == null) continue;
+            if (item instanceof JMenu sub) {
+                bindShortcuts(sub, in, actions);
+            } else if (item.getAccelerator() != null) {
+                String name = "html-menu-" + item.getAccelerator();
+                actions.put(name, new AbstractAction() {
+                    @Override public void actionPerformed(java.awt.event.ActionEvent e) { item.doClick(0); }
+                });
+                in.put(item.getAccelerator(), name);
+            }
+        }
+    }
+
+    private static void key(JMenuItem item, int keyCode, int modifiers) {
+        item.setAccelerator(KeyStroke.getKeyStroke(keyCode, modifiers));
+    }
+
     private void build() {
-        add(menu, "Edit Tag...", this::editTag);
-        add(menu, "Close Current Tag", this::closeCurrentTag);
-        add(menu, "Balance Tags", this::balanceTags);
+        add(menu, "Edit Tag...", this::editTag)
+                .setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_E, MASK));
+        add(menu, "Close Current Tag", this::closeCurrentTag)
+                .setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_SLASH, MASK));
+        add(menu, "Balance Tags", this::balanceTags)
+                .setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_SLASH, ALT_MASK | InputEvent.SHIFT_DOWN_MASK));
+        key(add(menu, "Remove Tag", this::removeTag), KeyEvent.VK_SLASH, ALT_MASK);
         menu.addSeparator();
         menu.add(docTypeMenu());
         menu.add(charsetMenu());
@@ -112,9 +163,9 @@ public final class HtmlMenu {
     }
 
     /** A menu item that inserts an element; labels ending in "..." open the attribute dialog first. */
-    private void tag(JMenu parent, String label, String tag) {
+    private JMenuItem tag(JMenu parent, String label, String tag) {
         boolean dialog = label.endsWith("...") || label.endsWith("..");
-        add(parent, label, () -> insertTag(tag, dialog, false));
+        return add(parent, label, () -> insertTag(tag, dialog, false));
     }
 
     private void headTag(JMenu parent, String label, String tag) {
@@ -180,29 +231,29 @@ public final class HtmlMenu {
 
     private JMenu blockMenu() {
         JMenu m = new JMenu("Block Elements");
-        tag(m, "Paragraph...", "p");
-        tag(m, "Div...", "div");
+        key(tag(m, "Paragraph...", "p"), KeyEvent.VK_P, ALT_MASK);
+        key(tag(m, "Div...", "div"), KeyEvent.VK_D, ALT_MASK);
         tag(m, "Horizontal Rule...", "hr");
-        for (int h = 1; h <= 6; h++) tag(m, "H" + h, "h" + h);
+        for (int h = 1; h <= 6; h++) key(tag(m, "H" + h, "h" + h), KeyEvent.VK_0 + h, ALT_MASK);
         tag(m, "Address...", "address");
-        tag(m, "Blockquote", "blockquote");
-        tag(m, "Center", "center");
+        key(tag(m, "Blockquote", "blockquote"), KeyEvent.VK_B, ALT_MASK);
+        key(tag(m, "Center", "center"), KeyEvent.VK_C, ALT_MASK);
         tag(m, "Deleted Text", "del");
         tag(m, "Inserted Text", "ins");
-        tag(m, "Pre", "pre");
+        key(tag(m, "Pre", "pre"), KeyEvent.VK_R, ALT_MASK);
         return m;
     }
 
     private JMenu listsMenu() {
         JMenu m = new JMenu("Lists");
-        add(m, "Ordered", () -> insertList("ol"));
-        add(m, "Unordered", () -> insertList("ul"));
+        key(add(m, "Ordered", () -> insertList("ol")), KeyEvent.VK_O, ALT_MASK);
+        key(add(m, "Unordered", () -> insertList("ul")), KeyEvent.VK_U, ALT_MASK);
         add(m, "Definition", () -> insertList("dl"));
         add(m, "Menu", () -> insertList("menu"));
         add(m, "Directory", () -> insertList("dir"));
         m.addSeparator();
         add(m, "List Item", () -> insertTag("li", false, false));
-        add(m, "List Items", this::insertListItems);
+        key(add(m, "List Items", this::insertListItems), KeyEvent.VK_L, ALT_MASK);
         return m;
     }
 
@@ -241,18 +292,18 @@ public final class HtmlMenu {
 
     private JMenu inlineMenu() {
         JMenu m = new JMenu("Inline");
-        tag(m, "Anchor...", "a");
-        tag(m, "Image...", "img");
+        key(tag(m, "Anchor...", "a"), KeyEvent.VK_A, ALT_MASK);
+        key(tag(m, "Image...", "img"), KeyEvent.VK_I, ALT_MASK);
         tag(m, "Object...", "object");
         tag(m, "Script...", "script");
         tag(m, "Map...", "map");
         tag(m, "Area...", "area");
-        tag(m, "Break...", "br");
+        key(tag(m, "Break...", "br"), KeyEvent.VK_ENTER, ALT_MASK);
         tag(m, "Font...", "font");
         tag(m, "Base Font...", "basefont");
         tag(m, "Bidirectional Override...", "bdo");
         tag(m, "Quotation", "q");
-        tag(m, "Span...", "span");
+        key(tag(m, "Span...", "span"), KeyEvent.VK_S, ALT_MASK);
         tag(m, "Superscript", "sup");
         tag(m, "Subscript", "sub");
         return m;
@@ -263,14 +314,14 @@ public final class HtmlMenu {
         tag(m, "Abbreviation", "abbr");
         tag(m, "Acronym", "acronym");
         tag(m, "Citation", "cite");
-        tag(m, "Computer Code", "code");
+        key(tag(m, "Computer Code", "code"), KeyEvent.VK_C, ALT_MASK | InputEvent.SHIFT_DOWN_MASK);
         tag(m, "Defined Term", "dfn");
         tag(m, "Deleted Text...", "del");
-        tag(m, "Emphasis", "em");
+        key(tag(m, "Emphasis", "em"), KeyEvent.VK_M, ALT_MASK);
         tag(m, "Inserted Text...", "ins");
         tag(m, "Input Text", "kbd");
         tag(m, "Sample Output", "samp");
-        tag(m, "Strong Emphasis", "strong");
+        key(tag(m, "Strong Emphasis", "strong"), KeyEvent.VK_M, ALT_MASK | InputEvent.SHIFT_DOWN_MASK);
         tag(m, "Variable", "var");
         return m;
     }
@@ -305,6 +356,13 @@ public final class HtmlMenu {
         add(m, "Document Syntax", host::checkSyntax);
         add(m, "Document Links", this::checkLinks);
         add(m, "Check Accessibility", this::checkAccessibility);
+        m.addSeparator();
+        JCheckBoxMenuItem strict = new JCheckBoxMenuItem("Strict Check Syntax", host.isStrictSyntaxCheck());
+        strict.setToolTipText("Also warn about end tags that HTML lets you leave out, such as </p> and </li>");
+        strict.addActionListener(e -> host.setStrictSyntaxCheck(strict.isSelected()));
+        m.add(strict);
+        // Another window may have changed the setting
+        m.addMenuListener(refresher(() -> strict.setSelected(host.isStrictSyntaxCheck())));
         return m;
     }
 
@@ -361,9 +419,13 @@ public final class HtmlMenu {
 
     // ================================================================ editing helpers
 
+    /** The HTML text area to act on. A shortcut pressed in a CSS or JavaScript tab beeps and does nothing. */
     private RSyntaxTextArea area() {
         RSyntaxTextArea a = host.textArea();
-        if (a == null) Toolkit.getDefaultToolkit().beep();
+        if (a == null || !SyntaxConstants.SYNTAX_STYLE_HTML.equals(a.getSyntaxEditingStyle())) {
+            Toolkit.getDefaultToolkit().beep();
+            return null;
+        }
         return a;
     }
 
@@ -445,6 +507,17 @@ public final class HtmlMenu {
             return;
         }
         apply(a, new HtmlEdit.Edit(a.getSelectionStart(), a.getSelectionEnd() - a.getSelectionStart(), close, close.length()));
+    }
+
+    private void removeTag() {
+        RSyntaxTextArea a = area();
+        if (a == null) return;
+        HtmlEdit.Edit e = HtmlEdit.removeTag(a.getText(), a.getSelectionStart(), a.getSelectionEnd());
+        if (e == null) {
+            Toolkit.getDefaultToolkit().beep();
+            return;
+        }
+        apply(a, e);
     }
 
     private void balanceTags() {
