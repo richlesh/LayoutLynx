@@ -408,5 +408,7 @@ class CssCompletionProvider extends DefaultCompletionProvider {
         ac.setShowDescWindow(false);
         ac.setAutoCompleteSingleChoices(false);
         ac.install(textArea);
+        // The language server's Ctrl+Space defers to this completion where it has suggestions
+        textArea.putClientProperty(LspSupport.CSS_COMPLETION_PROPERTY, ac);
     }
 }

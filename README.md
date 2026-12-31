@@ -26,6 +26,7 @@ A lightweight HTML/CSS editor with a live preview pane, built for rapid front-en
 - **Audit** — The **Audit** menu checks the current file or the whole folder (HTML, CSS, `<style>` blocks and `style` attributes) and lists findings with file, line, severity, rule and message. Click a row to jump to the line. Checks: color contrast (WCAG ratios for a color and background declared together, `var()` resolved), missing alt text, form labels and `aria-*` references, heading order and empty headings, missing `lang` and `<title>`, duplicate ids, positive `tabindex`, removed focus outlines, unknown or misspelled properties, invalid hex colors, missing units, duplicate declarations and selectors, CSS syntax errors, and class or id selectors no page uses (informational, since scripts can add classes). **Export...** saves the list as HTML, CSV or text, chosen by the file extension
 - **Toggle !important** — **CSS ▸ Toggle !important** (⌘⇧1 / Ctrl+Shift+1) adds `!important` to each selected declaration that lacks it and removes it from each one that has it, in CSS files, `<style>` blocks and `style` attributes
 - **HTML Menu** — Edit and insert tags without typing them. **Edit Tag...** (⌘E) opens the tag at the caret in a form of its attributes, **Close Current Tag** (⌘/) and **Balance Tags** (⌘⌥⇧/) (select the content, then the element, then its parent) and **Remove Tag** (removes a tag and its partner, or the innermost element around the selection, keeping the content) work from the caret. Submenus insert head, block, list, table, form, inline, phrase, font-style and frame elements, wrapping the selection when there is one; items ending in `...` ask for attributes first. **Document Type** and **Character Set** change the declaration and `<meta>`; **Create Table Shell...** and **Convert to Table...** build tables; **Check** runs the syntax checker, a link checker (files, anchors and optionally web links) and an accessibility check; **Utilities** convert text to HTML and back and change tag case; **Tidy** cleans the document or reflows it with the same options as Tidy Document; **Preview** opens the page in running or installed browsers
+- **Language Servers** — HTML, CSS and JavaScript tabs can use a language server for error and warning squiggles, hover help, completion, go to definition, find references, rename, code actions and formatting. See [Language Servers](#language-servers)
 - **Word Wrap** — Toolbar toggle to wrap long lines in all editor tabs
 - **Code Formatting** — Tidy HTML, CSS, and JavaScript using js-beautify (via GraalVM Polyglot)
 - **Find & Replace** — Full-featured find/replace with regex support and find-all results
@@ -70,6 +71,23 @@ The status pane at the bottom of the AI chat shows the **working folder** the to
 
 Tools work with OpenAI-compatible vendors (including Ollama models that support tools, such as `gpt-oss` and `qwen3`) and Anthropic. For OpenAI, requests that may use tools go through the Responses API (`/v1/responses`), since OpenAI's reasoning models only accept tools there; another OpenAI-compatible vendor that rejects tools on Chat Completions the same way is switched to it automatically. With the Generic (YAML) vendor, or a model that doesn't support tools, the AI answers without them. A prompt stops after 25 tool rounds. The chat updates messages in place as the agent works, so the view doesn't flash or jump.
 
+## Language Servers
+
+LayoutLynx talks to [Language Server Protocol](https://microsoft.github.io/language-server-protocol/) servers through the shared Glowing Cat LSP library (`com.glowingcat:LSP`). Only HTML (`.html`, `.htm`, `.xhtml`), CSS (`.css`, `.scss`, `.less`) and JavaScript (`.js`, `.mjs`, `.cjs`) files use one:
+
+| Files | Server |
+|-------|--------|
+| HTML | `vscode-html-language-server` (npm `vscode-langservers-extracted`) |
+| CSS, SCSS, Less | `vscode-css-language-server` (same package) |
+| JavaScript | `typescript-language-server` with TypeScript 6 |
+
+- **Language Server ▸ Language Servers...** (or **Manage Language Servers...** in Settings) lists the servers, installs, updates and removes them, and sets per-server enable, arguments and environment. Installing needs `npm` on your `PATH`. Servers are installed in `~/.config/glowingcat/lsp_servers` (`%APPDATA%\glowingcat\lsp_servers` on Windows), shared by all Glowing Cat apps
+- A server starts in the background when you open a file it handles, one process per server and project folder, and stops when LayoutLynx quits
+- **Language Server** menu: Complete (Ctrl+Space), Show Signature (Ctrl+Shift+Space), Go to Definition (F12), Find References (Shift+F12), Rename Symbol... (F2), Code Actions... (Alt/Option+Enter), Format Document (Alt/Option+Shift+F), Organize Imports (Alt/Option+Shift+O). These keys apply in a tab while its server runs; elsewhere F2 keeps its bookmark meaning
+- In CSS rules and HTML `<style>` blocks, Ctrl+Space keeps LayoutLynx's own CSS completion when it has suggestions, and asks the server otherwise. The CSS server's own pop-up on typing is turned off so two lists never show at once. Tidy Document (js-beautify), Check Syntax, color swatches and specificity tooltips are unchanged
+- The status bar shows the server's error and warning counts for the current tab, or its last message (for example *No CSS language server installed: Language Server > Language Servers...*)
+- **Settings ▸ Language Servers**: *Enable language servers* (on by default), *Format on save* and *Organize imports on save* (off by default). Format on save waits at most 3 seconds for the server
+
 ## Settings Files
 
 All settings are stored in `~/.config/glowingcat/`, shared with other Glowing Cat applications. The folder is readable only by your user account (`700`) and each file is `600`, because the AI settings and Generic vendor configuration can contain API keys.
@@ -80,6 +98,7 @@ All settings are stored in `~/.config/glowingcat/`, shared with other Glowing Ca
 | `ai-settings.json` | LLM vendor, model, API key, web search provider and API keys, AI fonts, chat colors |
 | `generic.yml` | Generic LLM vendor configuration |
 | `glowingcat-ai-*.md` | Last AI system prompt, prompt, and response, rewritten after every AI request |
+| `lsp_servers/` | Installed language servers, `catalog.json` (your own server entries) and `settings.json` (per-server enable, arguments, environment), shared with other Glowing Cat applications |
 
 Older versions kept these files directly in the home folder (`~/.layoutlynx-settings.json`, `~/.glowingcat-ai-settings.json`, `~/.glowingcat-generic.yml`). They are moved to `~/.config/glowingcat/` automatically the first time they are used. Older builds will no longer see them after the move.
 

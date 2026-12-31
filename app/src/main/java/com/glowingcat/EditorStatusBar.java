@@ -51,6 +51,8 @@ class EditorStatusBar extends JPanel {
     private final JButton lineEndingButton = new JButton();
     private final JLabel counts = new JLabel();
     private final JLabel saved = new JLabel();
+    private final JLabel languageServer = new JLabel();
+    private JComponent languageServerSeparator;
     private final DocumentIcon icon = new DocumentIcon();
     private final java.util.List<JComponent> separators = new java.util.ArrayList<>();
 
@@ -96,6 +98,9 @@ class EditorStatusBar extends JPanel {
         add(counts);
         add(separator());
         add(saved);
+        languageServerSeparator = separator();
+        add(languageServerSeparator);
+        add(languageServer);
         clear();
     }
 
@@ -145,8 +150,18 @@ class EditorStatusBar extends JPanel {
         saved.setText("Saved: " + when.replace("AM", "am").replace("PM", "pm"));
     }
 
+    /** Language server diagnostics or message for the tab; null or empty hides it. */
+    void setLanguageServer(String text, String tooltip) {
+        boolean show = text != null && !text.isEmpty();
+        languageServer.setText(show ? text : "");
+        languageServer.setToolTipText(tooltip != null && !tooltip.isEmpty() ? tooltip : null);
+        languageServer.setVisible(show);
+        languageServerSeparator.setVisible(show);
+    }
+
     /** Blank display for a window with no tab open. */
     void clear() {
+        setLanguageServer(null, null);
         position.setText("");
         syntaxButton.setText("");
         encodingButton.setText("");
@@ -174,7 +189,7 @@ class EditorStatusBar extends JPanel {
         setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, borderColor));
         icon.color = text;
         icon.background = background;
-        for (JComponent c : new JComponent[]{position, counts, saved, syntaxButton, encodingButton, lineEndingButton}) {
+        for (JComponent c : new JComponent[]{position, counts, saved, languageServer, syntaxButton, encodingButton, lineEndingButton}) {
             c.setForeground(text);
         }
         for (JComponent s : separators) s.setForeground(borderColor);
