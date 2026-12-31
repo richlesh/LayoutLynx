@@ -3,7 +3,6 @@
  */
 package com.glowingcat;
 
-import com.glowingcat.lsp.LspClient;
 import com.glowingcat.lsp.LspManager;
 import com.glowingcat.lsp.Protocol.Position;
 import com.glowingcat.lsp.Protocol.TextEdit;
@@ -109,18 +108,14 @@ final class LspSupport {
     }
 
     /**
-     * The CSS language server's completion popup opens on ':' and '-', which would show next to
+     * The CSS language server's completion popup opens on ':', '-' and '/', which would show next to
      * LayoutLynx's own CSS completion. CSS tabs keep the built-in completion, so the server's
-     * typing triggers are dropped (Ctrl+Space still reaches the server where the built-in one has
+     * typing triggers are turned off (Ctrl+Space still reaches the server where the built-in one has
      * nothing to offer).
-     * shortcut: edits the shared client's capabilities; a Host.completionOnTyping() hook in the
-     * LSP library would be cleaner.
      */
-    static void dropCssTypingTriggers(RstaLspBinding b) {
-        LspClient c = b.client();
-        if (c != null && b.server() != null && "vscode-css".equals(b.server().id)) {
-            c.capabilities().completionTriggers.clear();
-        }
+    static void configureCompletion(RstaLspBinding b, File file) {
+        String ext = file == null ? null : ServerCatalog.extensionOf(file.toPath());
+        b.setAutoComplete(!(".css".equals(ext) || ".scss".equals(ext) || ".less".equals(ext)));
     }
 
     /**
@@ -194,7 +189,12 @@ final class LspSupport {
         while (start < max && old.charAt(start) == now.charAt(start)) start++;
         int endOld = old.length(), endNew = now.length();
         while (endOld > start && endNew > start && old.charAt(endOld - 1) == now.charAt(endNew - 1)) { endOld--; endNew--; }
-        area.replaceRange(now.substring(start, endNew), start, endOld);
+        area.beginAtomicEdit();
+        try {
+            area.replaceRange(now.substring(start, endNew), start, endOld);
+        } finally {
+            area.endAtomicEdit();
+        }
     }
 
     /** The offset of a 0-based line and UTF-16 column in the editor's text. */

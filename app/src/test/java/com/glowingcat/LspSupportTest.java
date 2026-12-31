@@ -163,10 +163,12 @@ public class LspSupportTest {
         assertEquals("lsp-0", edt(() -> area.getInputMap(JComponent.WHEN_FOCUSED).get(ctrlSpace)));
         assertEquals("lsp-4", edt(() -> area.getInputMap(JComponent.WHEN_FOCUSED).get(f2)));
 
-        // The mock server asks for completion on '.'; CSS tabs drop the server's typing triggers
-        assertFalse(b.client().capabilities().completionTriggers.isEmpty());
-        edt(() -> { LspSupport.dropCssTypingTriggers(b); return null; });
-        assertTrue(b.client().capabilities().completionTriggers.isEmpty());
+        // CSS tabs turn off the server's typing triggers (LayoutLynx's own CSS completion stays)
+        assertTrue(b.isAutoComplete());
+        edt(() -> { LspSupport.configureCompletion(b, css); return null; });
+        assertFalse(b.isAutoComplete());
+        edt(() -> { LspSupport.configureCompletion(b, new File("x.js")); return null; });
+        assertTrue(b.isAutoComplete());
 
         // Inside a rule after "co" the built-in CSS completion has suggestions, so Ctrl+Space stays with it
         edt(() -> { area.setCaretPosition(6); return null; });

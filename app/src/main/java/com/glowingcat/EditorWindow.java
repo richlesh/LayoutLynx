@@ -2998,6 +2998,7 @@ public class EditorWindow {
         }
         if (tab.lsp == null) {
             tab.lsp = new RstaLspBinding(tab.textArea, manager, lspHost(tab));
+            LspSupport.configureCompletion(tab.lsp, tab.file);
             tab.textArea.addPropertyChangeListener(RSyntaxTextArea.PARSER_NOTICES_PROPERTY, e -> {
                 if (tab == getActiveTab()) updateLspStatus(tab);
             });
@@ -3034,7 +3035,6 @@ public class EditorWindow {
                 openLspLocation(file.toFile(), line, character);
             }
             @Override public void status(String message) {
-                if (tab.lsp != null) LspSupport.dropCssTypingTriggers(tab.lsp);
                 setLspStatus(tab, message);
             }
             @Override public boolean formatOnSave() { return preferences.isLspFormatOnSave(); }
