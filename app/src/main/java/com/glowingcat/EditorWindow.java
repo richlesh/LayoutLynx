@@ -440,6 +440,9 @@ public class EditorWindow {
         buildCSSMenu(cssMenu);
         menuBar.add(cssMenu);
 
+        // --- Audit menu ---
+        menuBar.add(new com.glowingcat.audit.AuditMenu(new AuditHost()).menu());
+
         // --- Window menu ---
         JMenu windowMenu = new JMenu("Window");
         windowMenu.addMenuListener(new javax.swing.event.MenuListener() {
@@ -2410,6 +2413,44 @@ public class EditorWindow {
         DefaultMutableTreeNode node = new DefaultMutableTreeNode(new FileNodeData(n.file().getName(), n.file()));
         for (com.glowingcat.site.SiteScanner.Node c : n.children()) node.add(siteNode(c));
         return node;
+    }
+
+    /** What the Audit panel needs from this window. */
+    private final class AuditHost implements com.glowingcat.audit.AuditDialog.Host {
+        @Override public Frame frame() { return frame; }
+
+        @Override public File currentFile() {
+            TabInfo tab = getActiveTab();
+            return tab != null ? tab.file : null;
+        }
+
+        @Override public File folder() {
+            if (siteFolder != null) return siteFolder;
+            if (htmlFile != null) return htmlFile.getParentFile();
+            File f = currentFile();
+            return f != null ? f.getParentFile() : null;
+        }
+
+        @Override public String textOf(File file) throws IOException {
+            TabInfo tab = openTabs.get(file);
+            if (tab != null) return tab.textArea.getText();
+            return FileText.read(file.toPath()).text();
+        }
+
+        @Override public void jumpTo(File file, int line) {
+            SwingUtilities.invokeLater(() -> {
+                openFileInTab(file);
+                TabInfo tab = openTabs.get(file);
+                if (tab == null) return;
+                try {
+                    int l = Math.max(0, Math.min(line - 1, tab.textArea.getLineCount() - 1));
+                    tab.textArea.setCaretPosition(tab.textArea.getLineStartOffset(l));
+                    tab.textArea.requestFocusInWindow();
+                } catch (javax.swing.text.BadLocationException ignored) {
+                    // The file changed since the audit; stay where we are
+                }
+            });
+        }
     }
 
     /** The folder of the page at the top of the tree. Linked pages must be in it or below it. */
