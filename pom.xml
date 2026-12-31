@@ -162,6 +162,7 @@
 
     <modules>
         <module>aichat</module>
+        <module>lsp</module>
         <module>app</module>
     </modules>
 </project>

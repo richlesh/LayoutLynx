@@ -1,3 +1,6 @@
 [submodule "aichat"]
 	path = aichat
 	url = https://github.com/richlesh/AIChat.git
+[submodule "lsp"]
+	path = lsp
+	url = https://github.com/richlesh/LSP.git
