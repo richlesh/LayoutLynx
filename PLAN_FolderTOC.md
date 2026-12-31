@@ -26,16 +26,16 @@ Audit
 
 ## Tasks
 - [x] Plan, worktree, first commit
-- [ ] SiteScanner + tests
-- [ ] EditorWindow: Open Folder, folder tree, icons, refresh
-- [ ] CssModel, Contrast + tests
-- [ ] Auditor rules + tests
-- [ ] AuditReport exports + test
-- [ ] AuditDialog + AuditMenu + EditorWindow hook
-- [ ] README and UserGuide text.md sections
-- [ ] Version bump to 2.1.0 (own commit)
-- [ ] mvn clean verify; headless smoke of scanner/auditor on `demo/`
-- [ ] Copy PLAN back, remove worktree
+- [x] SiteScanner + tests
+- [x] EditorWindow: Open Folder, folder tree, icons, refresh
+- [x] CssModel, Contrast + tests
+- [x] Auditor rules + tests
+- [x] AuditReport exports + test
+- [x] AuditDialog + AuditMenu + EditorWindow hook
+- [x] README and UserGuide text.md sections
+- [x] Version bump to 2.1.0 (own commit)
+- [x] mvn clean verify; headless smoke of scanner/auditor on `demo/`
+- [x] Copy PLAN back, remove worktree
 
 ## Verification
 `mvn -q clean verify` (unit tests for scanner, contrast, rules, report); run Auditor over `demo/` via a test. GUI not launched (untested interactively).
@@ -47,3 +47,11 @@ Audit
 ## Restart notes
 - Worktree: `$KIROCREW_SCRATCH/ll-210` (/Users/rich/.kiro/crew/scratch/8c91e018/ll-210), branch `2.1.0`, repo `/Users/rich/Development/Glowing Cat Projects/LayoutLynx`.
 - Build: `mvn -q clean verify` in the worktree (aichat submodule must be present; see below). Run: `java -jar app/target/LayoutLynx-2.1.0.jar`.
+
+## Result
+- `mvn -q -o clean verify` passes (existing tests plus SiteScannerTest, AuditorTest). Jar: `app/target/LayoutLynx-2.1.0.jar`.
+- Smoke: Auditor run over `demo/` (clean) and a scratch site with deliberate faults (findings as expected).
+- Not run: the GUI (Open Folder dialog, folder icons in the TOC, Audit panel, click-to-jump, export dialog) is untested interactively.
+- Build note: the worktree needs the gitignored `app/src/main/java/com/glowingcat/License.java` copied from the main checkout and the `aichat` submodule initialized (`git submodule update --init`, pointing at the local aichat checkout).
+- EditorWindow changes: File > Open Folder item, `siteFolder` + `openFolder/openSite/showSiteTree/siteNode` next to `buildFileTree`, folder icon in the tree renderer, Audit menu line, `AuditHost` inner class. Everything else is in new packages `site` and `audit`.
+- Decision to review: Open Folder shortcut Cmd+Shift+O; Audit menu sits after CSS; unused-selector is Info only; README title already says 2.1.0 (in docs commit).
