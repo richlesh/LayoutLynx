@@ -313,6 +313,10 @@ public class EditorWindow {
 
         fileMenu.add(newItem);
         fileMenu.add(openItem);
+        JMenuItem openFolderItem = new JMenuItem("Open Folder...");
+        openFolderItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_O, shortcutMask | InputEvent.SHIFT_DOWN_MASK));
+        openFolderItem.addActionListener(e -> openFolder());
+        fileMenu.add(openFolderItem);
         JMenu recentMenu = new JMenu("Open Recent");
         recentMenu.addMenuListener(new javax.swing.event.MenuListener() {
             @Override public void menuSelected(javax.swing.event.MenuEvent e) { populateRecentMenu(recentMenu); }
@@ -1065,8 +1069,10 @@ public class EditorWindow {
             public Component getTreeCellRendererComponent(JTree tree, Object value, boolean sel,
                     boolean expanded, boolean leaf, int row, boolean hasFocus) {
                 super.getTreeCellRendererComponent(tree, value, sel, expanded, leaf, row, hasFocus);
-                // Always use the leaf (document) icon regardless of whether the node has children
-                setIcon(getLeafIcon());
+                // Document icon for files, whether or not they have children; folders of a site get a folder icon
+                setIcon(value instanceof DefaultMutableTreeNode fn && fn.getUserObject() instanceof FileNodeData fd
+                        && fd.file != null && fd.file.isDirectory()
+                        ? (expanded ? getOpenIcon() : getClosedIcon()) : getLeafIcon());
                 // Bullet before files with unsaved changes (skip the "Local (inline styles)" node)
                 Object userObject = value instanceof DefaultMutableTreeNode n ? n.getUserObject() : null;
                 if (userObject instanceof FileNodeData data && data.file != null
@@ -2335,9 +2341,75 @@ public class EditorWindow {
         }
 
         sortChildren(rootNode);
+        if (siteFolder != null) showSiteTree();
         treeModel.reload();
         fileTree.expandRow(0);
         return cssFiles;
+    }
+
+    /** The folder opened with File > Open Folder, or null when the TOC shows a single page. */
+    private File siteFolder;
+
+    /** File > Open Folder...: choose a folder holding a website. */
+    private void openFolder() {
+        if (openInProgress) return;
+        openInProgress = true;
+        File dir = null;
+        try {
+            if (System.getProperty("os.name", "").toLowerCase().contains("mac")) {
+                System.setProperty("apple.awt.fileDialogForDirectories", "true");
+                try {
+                    FileDialog fd = new FileDialog(frame, "Open Folder", FileDialog.LOAD);
+                    fd.setVisible(true);
+                    if (fd.getFile() != null) dir = new File(fd.getDirectory(), fd.getFile());
+                } finally {
+                    System.setProperty("apple.awt.fileDialogForDirectories", "false");
+                }
+            } else {
+                JFileChooser chooser = new JFileChooser(htmlFile != null ? htmlFile.getParentFile() : null);
+                chooser.setDialogTitle("Open Folder");
+                chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+                if (chooser.showOpenDialog(frame) == JFileChooser.APPROVE_OPTION) dir = chooser.getSelectedFile();
+            }
+        } finally {
+            javax.swing.Timer release = new javax.swing.Timer(500, ev -> openInProgress = false);
+            release.setRepeats(false);
+            release.start();
+        }
+        if (dir == null) return;
+        if (com.glowingcat.site.SiteScanner.startPage(com.glowingcat.site.SiteScanner.scan(dir)) == null) {
+            JOptionPane.showMessageDialog(frame, "The folder \"" + dir.getName() + "\" has no HTML files.",
+                    "Open Folder", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        if (htmlFile != null || hasUnsavedTabs()) {
+            new EditorWindow().openSite(dir);
+        } else {
+            openSite(dir);
+        }
+    }
+
+    /** Opens a website folder: the TOC lists its pages and the first page opens in a tab. */
+    void openSite(File dir) {
+        File start = com.glowingcat.site.SiteScanner.startPage(com.glowingcat.site.SiteScanner.scan(dir));
+        if (start == null) return;
+        siteFolder = dir;
+        openHtmlFile(start);
+    }
+
+    /**
+     * Replaces the page tree with the folder tree: the folder is the root, its HTML pages are
+     * the children, and subfolders that hold pages come after them.
+     */
+    private void showSiteTree() {
+        rootNode = siteNode(com.glowingcat.site.SiteScanner.scan(siteFolder));
+        treeModel.setRoot(rootNode);
+    }
+
+    private static DefaultMutableTreeNode siteNode(com.glowingcat.site.SiteScanner.Node n) {
+        DefaultMutableTreeNode node = new DefaultMutableTreeNode(new FileNodeData(n.file().getName(), n.file()));
+        for (com.glowingcat.site.SiteScanner.Node c : n.children()) node.add(siteNode(c));
+        return node;
     }
 
     /** The folder of the page at the top of the tree. Linked pages must be in it or below it. */
