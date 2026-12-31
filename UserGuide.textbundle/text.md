@@ -187,6 +187,7 @@ On macOS these items appear in the application menu next to the Apple menu (Abou
 | **New > CSS** | | Adds an **Untitled.css** tab holding a simple stylesheet with an `html` selector and a `font-family`. |
 | **New > JavaScript** | | Adds an **Untitled.js** tab that starts with a comment giving a description, your user name as author, and today's date. |
 | **Open...** | **Cmd+O** | Opens an HTML or CSS file (see below). |
+| **Open Folder...** | **Cmd+Shift+O** | Opens a whole website folder. The [file tree](#the-file-tree) shows the folder as its root with its HTML files beneath it, and each subfolder that holds HTML files (at any depth) as a sub-node. The folder's `index.html`, or else its first page, opens first. Double-click a page to open it in a tab. Hidden folders, `node_modules`, `target`, `build` and `dist` are left out. **Refresh TOC** rescans the folder. |
 | **Close** | **Cmd+W** | Closes the current tab. Asks to save it first if it has changes. |
 | **Close Window** | **Cmd+Shift+W** | Closes this window. Asks to save each file with changes. |
 | **Save** | **Cmd+S** | Saves the current tab. A new file asks for a name first. |
@@ -442,6 +443,21 @@ If no problems are found, a message says **No syntax problems found in *filename
 **Strict mode.** HTML lets you leave out some end tags, such as `</p>`, `</li>`, `</td>`, `</tr>`, `</head>` and `</body>`. Check **HTML > Check > Strict Check Syntax** to get a warning for each one that is missing, for example `Missing </p>: <p> is closed implicitly by <p> on line 12`. The setting is remembered, and it applies only to HTML.
 
 ![Check Syntax window listing an unclosed brace and an unknown property](assets/check_syntax.png)
+
+### Audit
+
+The **Audit** menu checks your files for accessibility and stylesheet problems. **Audit Current File...** checks the active tab. **Audit Whole Folder...** checks every HTML and CSS file in the website folder (or the folder of the open page).
+
+The results window lists each finding with its severity (Error, Warning or Info), file, line, rule and message. Click a row to open the file at that line. Click a column title to sort. Choose **Export...** to save the list; the extension decides the format: `.html`, `.csv` or `.txt`.
+
+The audit covers:
+
+- **Accessibility:** images without `alt`, form fields without labels, `label for` and `aria-labelledby`/`aria-describedby` pointing at missing ids, buttons and links with no name, skipped heading levels, empty headings, missing or empty `lang`, missing `<title>`, duplicate ids, positive `tabindex`, `aria-hidden` on focusable elements, and tables without header cells.
+- **Contrast:** the WCAG ratio of `color` against the background in the same rule or `style` attribute, with `var()` values resolved. Normal text needs 4.5:1 and large text 3:1. Colors set in different rules are not compared.
+- **Focus:** `outline: none` (or `0`) with no `:focus` style that shows focus another way.
+- **CSS:** syntax errors, unknown or misspelled properties, invalid hex colors, numbers with no unit, duplicate declarations and selectors, and class or id selectors that no HTML file uses. The unused-selector result is informational, because scripts can add classes.
+
+These checks cover common problems and do not replace testing with a screen reader.
 
 ### Editing HTML Tags
 
