@@ -37,9 +37,8 @@ public class SiteScannerTest {
         touch(".git/x.html"); touch("node_modules/m/x.html");
         touch("empty/deeper/notes.txt");
         String root = tmp.getRoot().getName();
-        assertEquals(root + "/\n A.htm\n b.html\n blog/\n  post.html\n  2020/\n   old.shtml\n"
-                .replace("  2020/\n   old.shtml\n", "  2020/\n   old.shtml\n"),
-                dump(SiteScanner.scan(tmp.getRoot()), "").replace("\n  2020", "\n  2020"));
+        assertEquals(root + "/\n A.htm\n b.html\n blog/\n  post.html\n  2020/\n   old.shtml\n",
+                dump(SiteScanner.scan(tmp.getRoot()), ""));
     }
 
     @Test
