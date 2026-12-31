@@ -442,6 +442,12 @@ public class EditorWindow {
         buildCSSMenu(cssMenu);
         menuBar.add(cssMenu);
 
+        // --- Language Server menu ---
+        menuBar.add(LspSupport.createMenu(() -> {
+            TabInfo tab = getActiveTab();
+            return tab != null ? tab.lsp : null;
+        }, this::showLanguageServers));
+
         // --- Window menu ---
         JMenu windowMenu = new JMenu("Window");
         windowMenu.addMenuListener(new javax.swing.event.MenuListener() {
@@ -2976,6 +2982,11 @@ public class EditorWindow {
     // =========================================================================
     // Language servers
     // =========================================================================
+
+    /** Language Server > Language Servers...: install, enable and configure servers. */
+    private void showLanguageServers() {
+        LspSupport.openSettings(frame, EditorWindow::refreshAllLsp);
+    }
 
     /** Starts a language server for an HTML, CSS or JavaScript tab when they are enabled. */
     private void attachLsp(TabInfo tab) {
