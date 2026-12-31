@@ -45,7 +45,7 @@ Hard rules (scratch_brief_common.md): never push, no remotes; main checkouts unt
 - [x] Tests: framing, client against scripted mock server, catalog, installer paths; real-server smoke test (vscode-langservers-extracted / typescript-language-server) if installable
 - [x] README; `mvn install`
 - [x] RSyntaxTextArea binding shared by both apps (`com.glowingcat.lsp.swing.RstaLspBinding`, RSTA optional dep)
-- [ ] LayoutLynx worktree: plan commit, dependency, integration (HTML/CSS/JS), menu + settings, tests, docs, version 2.1.0 commit
+- [x] LayoutLynx worktree: plan commit, dependency, integration (HTML/CSS/JS), menu + settings, tests, docs, version 2.1.0 commit
 - [ ] OcelotEdit worktree: plan commit, dependency, integration, menu + settings, tests, docs, version 1.3.0 commit
 - [ ] Copy final PLAN back to the three main checkouts, remove worktrees, verify
 
@@ -60,6 +60,8 @@ JUnit for framing, client with a Java mock server process, catalog parsing, inst
 
 ## Progress log
 - 2026-12-31: module done; 21 unit tests (mock server) pass; RealServerIT passes against vscode-langservers-extracted (HTML, CSS) and typescript-language-server 6.1 + TypeScript 6 (JS definition, references, rename, hover, signature, format). Installed to ~/.m2 as com.glowingcat:LSP:1.0.0.
+
+- 2026-12-31 LayoutLynx: LSP 1.0.0 dependency (shaded jar has com/glowingcat/lsp/** and servers.json); `LspSupport` glue (HTML/CSS/JS by extension, servers vscode-html / vscode-css / typescript-language-server only); per-tab `RstaLspBinding` attached on open, re-attached on Save As, beforeSave/afterSave around writeFile, detached on tab/window close, shutdownAll in a JVM shutdown hook; top-level Language Server menu (library default keys kept, no clashes with LayoutLynx's Cmd / Cmd+Option / Cmd+Shift keys; keys also bound on the editor so F2 beats RSTA's bookmark key); Settings: Enable language servers (on), Format on save (off), Organize imports on save (off), Manage Language Servers...; status bar shows error/warning counts or the server's last message. Completion choice: Ctrl+Space uses LayoutLynx's CSS completion where it has suggestions, else the server; vscode-css typing triggers are cleared. 62 tests pass (7 new in LspSupportTest, mock server); opt-in real vscode-css test passes with -Dlayoutlynx.lsp.real.root. Found: real vscode-css 4.10 sends no diagnostics to this client and offers no completion (snippetSupport=false) - library follow-up. Work is on branch `2.1.0-lsp-work` (the `ll-lsp` worktree under scratch 8c91e018 was not readable from the integrating session); fast-forward `2.1.0-lsp` to it.
 
 ## Restart notes
 - LSP project: `/Users/rich/Development/Glowing Cat Projects/LSP`; `mvn -q install`.
