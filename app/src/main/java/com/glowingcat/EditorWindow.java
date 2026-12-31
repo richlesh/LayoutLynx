@@ -12,6 +12,7 @@ import com.glowingcat.aichat.AIChatPreferences;
 import com.glowingcat.aichat.AIChatPreferencesDialog;
 import com.glowingcat.aichat.ChatColors;
 import com.glowingcat.aichat.LLMClientFactory;
+import com.glowingcat.lsp.swing.RstaLspBinding;
 
 import javax.swing.*;
 import javax.swing.event.DocumentEvent;
@@ -103,6 +104,10 @@ public class EditorWindow {
         java.nio.charset.Charset charset = StandardCharsets.UTF_8;
         long lastModifiedOnDisk;
         String untitledTitle = "Untitled";
+        /** The language server binding, for HTML, CSS and JavaScript files; null until one is attached. */
+        RstaLspBinding lsp;
+        /** The last language server message for this tab, shown in the status bar. */
+        String lspStatus;
 
         TabInfo(RSyntaxTextArea textArea, RTextScrollPane scrollPane, File file) {
             this.textArea = textArea;
@@ -133,6 +138,7 @@ public class EditorWindow {
             public void windowClosing(WindowEvent e) {
                 if (confirmClose()) {
                     saveWindowState();
+                    for (TabInfo tab : openTabs.values()) detachLsp(tab);
                     frame.dispose();
                 }
             }
@@ -1605,6 +1611,7 @@ public class EditorWindow {
         statusBar.setEncoding(tab.charset);
         statusBar.setLineEnding(tab.lineEnding);
         statusBar.setSaved(tab.file != null && tab.file.exists() ? tab.lastModifiedOnDisk : null);
+        updateLspStatus(tab);
         updateStatusPosition(tab);
         updateStatusCounts(tab);
     }
@@ -1767,6 +1774,7 @@ public class EditorWindow {
         }
         editorTabs.remove(tab.tabComponent);
         openTabs.values().remove(tab);
+        detachLsp(tab);
         if (previewTab == tab) previewTab = null;
         updateDirtyIndicators();
         // Show the page that is still selected, or the project's page if no HTML tab is left
@@ -1896,6 +1904,7 @@ public class EditorWindow {
         }
 
         addEditorTab(file.getName(), tabInfo);
+        attachLsp(tabInfo);
         SwingUtilities.invokeLater(() -> {
             // The tab may already be gone, e.g. the startup tab when a page is opened at once
             if (editorTabs.indexOfComponent(tabInfo.tabComponent) >= 0) editorTabs.setSelectedComponent(tabInfo.tabComponent);
@@ -2765,6 +2774,7 @@ public class EditorWindow {
     /** Writes the tab to the file in its encoding and line ending. Returns false if nothing was saved. */
     private boolean writeFile(TabInfo tab, File file) {
         try {
+            if (tab.lsp != null) tab.lsp.beforeSave(); // format / organize imports on save
             String content = tab.textArea.getText();
             if (!FileText.canEncode(content, tab.charset)) {
                 int choice = JOptionPane.showConfirmDialog(frame,
@@ -2775,7 +2785,10 @@ public class EditorWindow {
                 if (choice != JOptionPane.OK_OPTION) return false;
             }
             Files.write(file.toPath(), FileText.encode(content, tab.charset, tab.lineEnding));
+            boolean renamed = !file.equals(tab.file);
             tab.file = file;
+            if (renamed) refreshLsp(tab); // Save As: the server follows the new name
+            else if (tab.lsp != null) tab.lsp.afterSave();
             tab.dirty = false;
             tab.lastModifiedOnDisk = file.lastModified();
             updateDirtyIndicators();
@@ -2942,13 +2955,129 @@ public class EditorWindow {
     }
 
     void showPreferencesDialog() {
-        PreferencesDialog dialog = new PreferencesDialog(frame, preferences);
+        PreferencesDialog dialog = new PreferencesDialog(frame, preferences, () -> LspSupport.openSettings(
+                KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow(), EditorWindow::refreshAllLsp));
         dialog.setVisible(true);
         if (dialog.isConfirmed()) {
+            boolean lspWasEnabled = preferences.isLspEnabled();
             dialog.applyTo(preferences);
             preferences.save();
             applyPreferences();
+            // Every window keeps its own Preferences; the language server choices apply to all
+            for (EditorWindow w : openInstances) {
+                w.preferences.setLspEnabled(preferences.isLspEnabled());
+                w.preferences.setLspFormatOnSave(preferences.isLspFormatOnSave());
+                w.preferences.setLspOrganizeImportsOnSave(preferences.isLspOrganizeImportsOnSave());
+            }
+            if (lspWasEnabled != preferences.isLspEnabled()) refreshAllLsp();
         }
+    }
+
+    // =========================================================================
+    // Language servers
+    // =========================================================================
+
+    /** Starts a language server for an HTML, CSS or JavaScript tab when they are enabled. */
+    private void attachLsp(TabInfo tab) {
+        if (!preferences.isLspEnabled() || !LspSupport.handles(tab.file)) return;
+        com.glowingcat.lsp.LspManager manager = LspSupport.manager();
+        if (!LspSupport.usable(manager, tab.file)) {
+            setLspStatus(tab, LspSupport.missingHint(manager, tab.file));
+            return;
+        }
+        if (tab.lsp == null) {
+            tab.lsp = new RstaLspBinding(tab.textArea, manager, lspHost(tab));
+            tab.textArea.addPropertyChangeListener(RSyntaxTextArea.PARSER_NOTICES_PROPERTY, e -> {
+                if (tab == getActiveTab()) updateLspStatus(tab);
+            });
+        }
+        if (tab.lsp.attach()) LspSupport.bindKeys(tab.textArea, tab.lsp);
+    }
+
+    /** Closes the tab's document on its server; the server keeps running for other tabs. */
+    private void detachLsp(TabInfo tab) {
+        if (tab.lsp != null) {
+            tab.lsp.detach();
+            LspSupport.unbindKeys(tab.textArea);
+        }
+        setLspStatus(tab, null);
+    }
+
+    /** After Save As, a settings change or turning language servers on or off. */
+    private void refreshLsp(TabInfo tab) {
+        detachLsp(tab);
+        attachLsp(tab);
+    }
+
+    /** Re-attaches every open tab in every window, e.g. after a server was installed or disabled. */
+    static void refreshAllLsp() {
+        for (EditorWindow w : new ArrayList<>(openInstances)) {
+            for (TabInfo tab : new ArrayList<>(w.openTabs.values())) w.refreshLsp(tab);
+        }
+    }
+
+    private RstaLspBinding.Host lspHost(TabInfo tab) {
+        return new RstaLspBinding.Host() {
+            @Override public java.nio.file.Path file() { return tab.file != null ? tab.file.toPath() : null; }
+            @Override public void openLocation(java.nio.file.Path file, int line, int character) {
+                openLspLocation(file.toFile(), line, character);
+            }
+            @Override public void status(String message) {
+                if (tab.lsp != null) LspSupport.dropCssTypingTriggers(tab.lsp);
+                setLspStatus(tab, message);
+            }
+            @Override public boolean formatOnSave() { return preferences.isLspFormatOnSave(); }
+            @Override public boolean organizeImportsOnSave() { return preferences.isLspOrganizeImportsOnSave(); }
+            @Override public int tabSize() { return preferences.getTabSize(); }
+            @Override public boolean insertSpaces() { return !preferences.isUseTabs(); }
+            @Override public boolean applyEdits(java.nio.file.Path file, List<com.glowingcat.lsp.Protocol.TextEdit> edits) {
+                // A file open in a tab is changed there (undoable, and not overwritten on the next save)
+                for (EditorWindow w : openInstances) {
+                    TabInfo open = w.findTab(file.toFile());
+                    if (open != null) {
+                        LspSupport.applyToArea(open.textArea, edits);
+                        return true;
+                    }
+                }
+                return RstaLspBinding.applyToDisk(file, edits);
+            }
+        };
+    }
+
+    /** The tab showing this file, or null. */
+    private TabInfo findTab(File file) {
+        File want = file.getAbsoluteFile().toPath().normalize().toFile();
+        for (TabInfo tab : openTabs.values()) {
+            if (tab.file != null && tab.file.getAbsoluteFile().toPath().normalize().toFile().equals(want)) return tab;
+        }
+        return null;
+    }
+
+    /** Go to Definition / Find References: opens the file if needed and puts the caret there. */
+    private void openLspLocation(File file, int line, int character) {
+        TabInfo tab = findTab(file);
+        if (tab == null && file.isFile()) {
+            openFileInTab(file);
+            tab = findTab(file);
+        }
+        if (tab == null) return;
+        editorTabs.setSelectedComponent(tab.tabComponent);
+        int offset = LspSupport.offsetOf(tab.textArea, line, character);
+        tab.textArea.setCaretPosition(Math.min(offset, tab.textArea.getDocument().getLength()));
+        tab.textArea.requestFocusInWindow();
+    }
+
+    private void setLspStatus(TabInfo tab, String message) {
+        tab.lspStatus = message;
+        if (tab == getActiveTab()) updateLspStatus(tab);
+    }
+
+    /** Error and warning counts while a server runs, otherwise its last message. */
+    private void updateLspStatus(TabInfo tab) {
+        if (statusBar == null) return;
+        String diagnostics = tab.lsp != null && tab.lsp.isActive()
+                ? LspSupport.diagnosticsText(tab.lsp.diagnosticCounts()) : "";
+        statusBar.setLanguageServer(diagnostics.isEmpty() ? tab.lspStatus : diagnostics, tab.lspStatus);
     }
 
     void showAiSettingsDialog() {
