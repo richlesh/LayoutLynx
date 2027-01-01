@@ -168,10 +168,6 @@ jobs:
               --add-modules ALL-MODULE-PATH \
               --jlink-options "--strip-debug --no-header-files --no-man-pages --compress zip-6" \
               --java-options "$JAVA_OPTS" \
-              --file-associations packaging/file-associations/html.properties \
-              --file-associations packaging/file-associations/htm.properties \
-              --file-associations packaging/file-associations/shtml.properties \
-              --file-associations packaging/file-associations/css.properties \
               --type app-image
           elif [ "${{ runner.os }}" = "Linux" ]; then
             jpackage \
@@ -305,6 +301,34 @@ jobs:
               --win-shortcut \
               --type ${{ matrix.pkg_type }}
           fi
+
+      - name: Register HTML, CSS and folders in Info.plist (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          # jpackage --file-associations declares its own types (com.glowingcat.html, ...),
+          # which Finder and the Dock do not match against real .html and .css files (those are
+          # public.html and public.css). Declare the system types instead, plus folders, so
+          # Open With, the default app choice and drops on the app icon all work.
+          python3 - <<'PY'
+          import plistlib
+          path = "LayoutLynx.app/Contents/Info.plist"
+          with open(path, "rb") as f:
+              plist = plistlib.load(f)
+          plist.pop("UTExportedTypeDeclarations", None)
+          plist["CFBundleDocumentTypes"] = [
+              {"CFBundleTypeName": "HTML Document", "CFBundleTypeRole": "Editor",
+               "LSHandlerRank": "Alternate", "LSItemContentTypes": ["public.html"],
+               "CFBundleTypeIconFile": "LayoutLynx.icns"},
+              {"CFBundleTypeName": "CSS Stylesheet", "CFBundleTypeRole": "Editor",
+               "LSHandlerRank": "Alternate", "LSItemContentTypes": ["public.css"],
+               "CFBundleTypeIconFile": "LayoutLynx.icns"},
+              {"CFBundleTypeName": "Folder", "CFBundleTypeRole": "Viewer",
+               "LSHandlerRank": "Alternate", "LSItemContentTypes": ["public.folder"]},
+          ]
+          with open(path, "wb") as f:
+              plistlib.dump(plist, f)
+          PY
+          plutil -lint LayoutLynx.app/Contents/Info.plist
 
       - name: Sign and notarize (macOS)
         if: runner.os == 'macOS'

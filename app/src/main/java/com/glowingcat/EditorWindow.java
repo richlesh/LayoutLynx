@@ -241,8 +241,12 @@ public class EditorWindow {
         w.openHtmlFile(file);
     }
 
-    /** True for the files LayoutLynx opens from the file manager, the Dock and drag and drop. */
+    /**
+     * True for what LayoutLynx opens from the file manager, the Dock and drag and drop: an HTML or
+     * CSS file, or a folder (opened as a website).
+     */
     static boolean isOpenableDocument(File file) {
+        if (file.isDirectory()) return true;
         String name = file.getName().toLowerCase();
         return file.isFile() && (name.endsWith(".html") || name.endsWith(".htm")
                 || name.endsWith(".shtml") || name.endsWith(".css"));
@@ -268,7 +272,10 @@ public class EditorWindow {
         TransferHandler handler = new TransferHandler() {
             @Override
             public boolean canImport(TransferSupport support) {
-                return support.isDataFlavorSupported(java.awt.datatransfer.DataFlavor.javaFileListFlavor);
+                if (!support.isDataFlavorSupported(java.awt.datatransfer.DataFlavor.javaFileListFlavor)) return false;
+                // Open the files; never ask the file manager to move them
+                if (support.isDrop() && (support.getSourceDropActions() & COPY) != 0) support.setDropAction(COPY);
+                return true;
             }
 
             @Override
@@ -1086,6 +1093,12 @@ public class EditorWindow {
         treeModel = new DefaultTreeModel(rootNode);
         fileTree = new JTree(treeModel) {
             @Override
+            public boolean getScrollableTracksViewportHeight() {
+                // Fill the pane so the whole TOC area is a drop target
+                return getParent() instanceof JViewport vp && vp.getHeight() > getPreferredSize().height;
+            }
+
+            @Override
             public void updateUI() {
                 super.updateUI();
                 // Small triangles to expand and collapse, whatever the look and feel
@@ -1180,7 +1193,8 @@ public class EditorWindow {
             }
         });
         JScrollPane treeScroll = new JScrollPane(fileTree);
-        installFileDrop(fileTree, treeScroll);
+        // The viewport too, so a drop on the empty space below the last file is accepted
+        installFileDrop(fileTree, treeScroll, (JComponent) treeScroll.getViewport());
         treeScroll.setMinimumSize(new Dimension(150, 100));
         treeScroll.setPreferredSize(new Dimension(200, 400));
 
@@ -2268,6 +2282,10 @@ public class EditorWindow {
     private static boolean openInProgress;
 
     private void openChosenFile(File file) {
+        if (file.isDirectory()) {
+            openChosenFolder(file);
+            return;
+        }
         Preferences.addRecentFile(file);
         if (file.getName().toLowerCase().endsWith(".css")) {
             // A stylesheet opens as a tab in this window
@@ -2448,7 +2466,11 @@ public class EditorWindow {
             release.setRepeats(false);
             release.start();
         }
-        if (dir == null) return;
+        if (dir != null) openChosenFolder(dir);
+    }
+
+    /** Opens a website folder in this window if it is empty, else in a new window. */
+    private void openChosenFolder(File dir) {
         if (com.glowingcat.site.SiteScanner.startPage(com.glowingcat.site.SiteScanner.scan(dir)) == null) {
             JOptionPane.showMessageDialog(frame, "The folder \"" + dir.getName() + "\" has no HTML files.",
                     "Open Folder", JOptionPane.INFORMATION_MESSAGE);
