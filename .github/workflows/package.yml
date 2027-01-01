@@ -168,6 +168,10 @@ jobs:
               --add-modules ALL-MODULE-PATH \
               --jlink-options "--strip-debug --no-header-files --no-man-pages --compress zip-6" \
               --java-options "$JAVA_OPTS" \
+              --file-associations packaging/file-associations/html.properties \
+              --file-associations packaging/file-associations/htm.properties \
+              --file-associations packaging/file-associations/shtml.properties \
+              --file-associations packaging/file-associations/css.properties \
               --type app-image
           elif [ "${{ runner.os }}" = "Linux" ]; then
             jpackage \
@@ -201,6 +205,10 @@ jobs:
               --description "A lightweight HTML/CSS editor with live preview" \
               --icon "${{ matrix.icon }}" \
               --linux-app-category editors \
+              --file-associations packaging/file-associations/html.properties \
+              --file-associations packaging/file-associations/htm.properties \
+              --file-associations packaging/file-associations/shtml.properties \
+              --file-associations packaging/file-associations/css.properties \
               --linux-menu-group "Development;WebDevelopment;" \
               --type ${{ matrix.pkg_type }}
 

@@ -110,7 +110,7 @@ public class Main {
                 desktop.setOpenFileHandler(e -> {
                     fileOpenRequested.set(true);
                     for (File file : e.getFiles()) {
-                        SwingUtilities.invokeLater(() -> EditorWindow.openFileInWindow(file));
+                        SwingUtilities.invokeLater(() -> EditorWindow.openExternalFile(file));
                     }
                 });
             }
@@ -124,13 +124,16 @@ public class Main {
                 SplashScreen.show();
             }
 
-            if (args.length > 0) {
-                File file = new File(args[0]);
-                if (file.exists()) {
-                    EditorWindow.openFileInWindow(file);
-                } else {
-                    new EditorWindow();
+            boolean opened = false;
+            for (String arg : args) {
+                File file = new File(arg);
+                if (EditorWindow.isOpenableDocument(file)) {
+                    EditorWindow.openExternalFile(file);
+                    opened = true;
                 }
+            }
+            if (args.length > 0) {
+                if (!opened) new EditorWindow();
             } else if (!fileOpenRequested.get()) {
                 // Only create an empty window if not launched by double-clicking a document
                 new EditorWindow();

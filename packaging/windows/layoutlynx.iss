@@ -45,6 +45,8 @@ OutputBaseFilename={#AppName}-Setup-{#AppVersion}-{#Arch}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+; Tell Explorer that file associations changed
+ChangesAssociations=yes
 CloseApplications=yes
 RestartApplications=no
 
@@ -74,6 +76,18 @@ Source: "{#RepoRoot}\{#AppName}\*"; DestDir: "{app}"; Flags: ignoreversion recur
 ; {group} and {autodesktop} resolve to the all-users or current-user location automatically.
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
+
+[Registry]
+; Open With entries for HTML and CSS files. HKA is HKLM for an all-users install and HKCU for
+; a per-user install. LayoutLynx is offered in Open With and in Default apps; Windows keeps the
+; user's current default until they choose LayoutLynx.
+Root: HKA; Subkey: "Software\Classes\LayoutLynx.Document"; ValueType: string; ValueName: ""; ValueData: "HTML or CSS document"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\LayoutLynx.Document\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExe},0"
+Root: HKA; Subkey: "Software\Classes\LayoutLynx.Document\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\.html\OpenWithProgids"; ValueType: string; ValueName: "LayoutLynx.Document"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.htm\OpenWithProgids"; ValueType: string; ValueName: "LayoutLynx.Document"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.shtml\OpenWithProgids"; ValueType: string; ValueName: "LayoutLynx.Document"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.css\OpenWithProgids"; ValueType: string; ValueName: "LayoutLynx.Document"; ValueData: ""; Flags: uninsdeletevalue
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent

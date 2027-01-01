@@ -49,7 +49,12 @@ LayoutLynx then:
 - Fills the **file tree** on the left with the HTML file and its stylesheets.
 - Renders the page in the **preview** pane on the right.
 
-You can also open a page by passing its path as the first command-line argument when you start LayoutLynx, or, on macOS, by using the system's **Open With** command on an HTML file. LayoutLynx accepts open-file requests from the operating system and opens each file in a window.
+You can also open files from outside LayoutLynx:
+
+- **Open With and default app.** The installers register LayoutLynx for `.html`, `.htm`, `.shtml` and `.css` files. It appears in **Open With** in Finder, File Explorer and Linux file managers, and you can choose it as the default app for those types. On Windows, LayoutLynx is offered in **Open With** and **Default apps**, and your current default stays until you change it.
+- **Drop on the app icon.** Drag HTML or CSS files onto the LayoutLynx icon (Dock, Finder, desktop or taskbar shortcut). Each HTML file opens as a page, in the current window if it is empty and in a new window otherwise. Each CSS file opens as a tab.
+- **Drop on the file tree.** Drag HTML or CSS files from the file manager onto the file tree in a window, including its empty area. Other file types are ignored.
+- **Command line.** Pass one or more paths when you start LayoutLynx.
 
 ### Trying the Sample Project
 
@@ -842,6 +847,7 @@ LayoutLynx is written in Java 21. It uses Swing for the editor and dialogs, Java
 - The menu bar is the system menu bar. **About LayoutLynx**, **Settings**, and **Quit** are in the **LayoutLynx** application menu.
 - Menu shortcuts use the **Cmd** key.
 - Opening a document from Finder sends it to LayoutLynx as an open-file request.
+- Dropping files on the Dock icon works once LayoutLynx is installed from the disk image.
 
 **Windows and Linux:**
 - An extra **LayoutLynx** menu at the left of the menu bar holds **About LayoutLynx**, **Settings...**, and **Quit LayoutLynx**.

@@ -241,6 +241,59 @@ public class EditorWindow {
         w.openHtmlFile(file);
     }
 
+    /** True for the files LayoutLynx opens from the file manager, the Dock and drag and drop. */
+    static boolean isOpenableDocument(File file) {
+        String name = file.getName().toLowerCase();
+        return file.isFile() && (name.endsWith(".html") || name.endsWith(".htm")
+                || name.endsWith(".shtml") || name.endsWith(".css"));
+    }
+
+    /**
+     * Opens a file handed to the application from outside a window: double-click in the file
+     * manager, a drop on the app icon, or a command-line argument. HTML opens as a page and CSS
+     * as a tab, in the active window or in a new one.
+     */
+    public static void openExternalFile(File file) {
+        if (!isOpenableDocument(file)) return;
+        EditorWindow target = getActiveInstance();
+        if (target == null) {
+            target = new EditorWindow();
+        }
+        target.openChosenFile(file);
+        target.frame.toFront();
+    }
+
+    /** Lets HTML and CSS files be dropped on the file tree to open them. */
+    private void installFileDrop(JComponent... targets) {
+        TransferHandler handler = new TransferHandler() {
+            @Override
+            public boolean canImport(TransferSupport support) {
+                return support.isDataFlavorSupported(java.awt.datatransfer.DataFlavor.javaFileListFlavor);
+            }
+
+            @Override
+            public boolean importData(TransferSupport support) {
+                if (!canImport(support)) return false;
+                try {
+                    @SuppressWarnings("unchecked")
+                    List<File> files = (List<File>) support.getTransferable()
+                            .getTransferData(java.awt.datatransfer.DataFlavor.javaFileListFlavor);
+                    List<File> openable = new ArrayList<>();
+                    for (File f : files) if (isOpenableDocument(f)) openable.add(f);
+                    if (openable.isEmpty()) return false;
+                    // Open after the drop completes so the drag source is not held up
+                    SwingUtilities.invokeLater(() -> {
+                        for (File f : openable) openChosenFile(f);
+                    });
+                    return true;
+                } catch (Exception ex) {
+                    return false;
+                }
+            }
+        };
+        for (JComponent c : targets) c.setTransferHandler(handler);
+    }
+
     // =========================================================================
     // Menu Bar
     // =========================================================================
@@ -1127,6 +1180,7 @@ public class EditorWindow {
             }
         });
         JScrollPane treeScroll = new JScrollPane(fileTree);
+        installFileDrop(fileTree, treeScroll);
         treeScroll.setMinimumSize(new Dimension(150, 100));
         treeScroll.setPreferredSize(new Dimension(200, 400));
 
