@@ -34,7 +34,7 @@ A lightweight HTML/CSS editor with a live preview pane, built for rapid front-en
 - **AI Agent Tools** — The AI can search the web (Brave Search or Tavily), fetch web pages, read and write files, and run shell commands in a working folder you control, asking you before every write and command
 - **Help Menu** — Online documentation, support, bug and feature request links, license purchase and entry, Check for Updates, AI Settings, and an AI Assistant toggle
 - **macOS Integration** — Native menu bar, file associations, About/Preferences handlers
-- **Open With and Drag and Drop** — The installers register LayoutLynx for `.html`, `.htm`, `.shtml` and `.css` files, so it appears in Open With and can be chosen as the default app. Drop those files on the app icon, or on the file tree (TOC) in a window, to open them
+- **Open With and Drag and Drop** — The installers register LayoutLynx for `.html`, `.htm`, `.shtml` and `.css` files, so it appears in Open With and can be chosen as the default app. Drop those files, or a website folder, on the app icon or on the file tree (TOC) in a window to open them. A folder opens as with **Open Folder**
 - **Cross-Platform** — Runs on macOS, Windows, and Linux
 
 ## AI Assistant
