@@ -645,7 +645,13 @@ public class PreviewPanel extends JPanel {
         // Perform all file I/O (CSS inlining, image embedding) here, BEFORE
         // dispatching to the JavaFX thread.
         String processed;
-        if (htmlFile != null) {
+        java.net.URI remoteAddress = htmlFile != null && com.glowingcat.site.RemoteSite.isMirror(htmlFile)
+                ? com.glowingcat.site.RemoteSite.sourceOf(htmlFile) : null;
+        if (remoteAddress != null) {
+            // A downloaded page: stylesheets come from the local copy; images, fonts, scripts
+            // and anything else not downloaded load from the page's real address
+            processed = withBase(inlineExternalStyles(htmlFile.getParentFile(), htmlContent), remoteAddress);
+        } else if (htmlFile != null) {
             processed = inlineExternalStyles(htmlFile.getParentFile(), htmlContent);
             try {
                 processed = embedImages(htmlFile.getParentFile(), processed);
@@ -692,6 +698,23 @@ public class PreviewPanel extends JPanel {
                 webEngine.loadContent(finalHtml, "text/html");
             }
         });
+    }
+
+    private static final java.util.regex.Pattern BASE_TAG =
+        java.util.regex.Pattern.compile("<base\\b[^>]*\\bhref\\s*=", java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final java.util.regex.Pattern HEAD_OPEN =
+        java.util.regex.Pattern.compile("<head\\b[^>]*>", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /**
+     * Adds {@code <base href>} with the page's address so relative references that were not
+     * downloaded resolve against the web site. A page's own {@code <base>} is kept.
+     */
+    static String withBase(String html, java.net.URI address) {
+        if (BASE_TAG.matcher(html).find()) return html;
+        String tag = "<base href=\"" + address.toString().replace("&", "&amp;").replace("\"", "&quot;") + "\">";
+        java.util.regex.Matcher head = HEAD_OPEN.matcher(html);
+        if (head.find()) return html.substring(0, head.end()) + tag + html.substring(head.end());
+        return tag + html;
     }
 
     /**
@@ -898,8 +921,11 @@ public class PreviewPanel extends JPanel {
                 String href = hrefMatcher.group(1);
                 // Strip query strings (e.g. cache busters)
                 String cleanHref = href.replaceAll("\\?.*$", "");
-                File cssFile = new File(baseDir, cleanHref);
-                if (cssFile.isFile()) {
+                // A downloaded page: any same-host address, relative or not, is in the local copy
+                File cssFile = com.glowingcat.site.RemoteSite.isMirror(baseDir)
+                    ? com.glowingcat.site.RemoteSite.resolve(baseDir, href, com.glowingcat.site.RemoteSite.Kind.CSS)
+                    : new File(baseDir, cleanHref);
+                if (cssFile != null && cssFile.isFile()) {
                     try {
                         // Flatten into multiple <style> blocks, one per file
                         List<CssFileContent> flattened = new ArrayList<>();
@@ -1070,6 +1096,13 @@ public class PreviewPanel extends JPanel {
                 continue;
             }
 
+            File mirrored = com.glowingcat.site.RemoteSite.isMirror(cssDir)
+                ? com.glowingcat.site.RemoteSite.resolve(cssDir, importPath, com.glowingcat.site.RemoteSite.Kind.CSS) : null;
+            if (mirrored != null && mirrored.isFile()) {
+                // A stylesheet of a downloaded page, from the same host
+                flattenImports(mirrored, htmlBaseDir, result, visited);
+                continue;
+            }
             if (isRemoteUrl(importPath)) {
                 // Web fonts and other remote stylesheets. They are loaded through a non-blocking
                 // <link> (see inlineExternalStyles): a render-blocking @import would leave the

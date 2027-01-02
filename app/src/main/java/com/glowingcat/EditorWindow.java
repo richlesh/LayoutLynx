@@ -13,6 +13,7 @@ import com.glowingcat.aichat.AIChatPreferencesDialog;
 import com.glowingcat.aichat.ChatColors;
 import com.glowingcat.aichat.LLMClientFactory;
 import com.glowingcat.lsp.swing.RstaLspBinding;
+import com.glowingcat.site.RemoteSite;
 
 import javax.swing.*;
 import javax.swing.event.DocumentEvent;
@@ -22,6 +23,7 @@ import javax.swing.undo.UndoManager;
 import java.awt.*;
 import java.awt.event.*;
 import java.io.*;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -108,6 +110,10 @@ public class EditorWindow {
         RstaLspBinding lsp;
         /** The last language server message for this tab, shown in the status bar. */
         String lspStatus;
+        /** A downloaded web page or one of its files: no edits, Save goes to Save As. */
+        boolean readOnly;
+        /** Set while the editor itself replaces a read-only tab's text (loading, reloading). */
+        boolean loading;
 
         TabInfo(RSyntaxTextArea textArea, RTextScrollPane scrollPane, File file) {
             this.textArea = textArea;
@@ -383,6 +389,10 @@ public class EditorWindow {
         openFolderItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_O, shortcutMask | InputEvent.SHIFT_DOWN_MASK));
         openFolderItem.addActionListener(e -> openFolder());
         fileMenu.add(openFolderItem);
+        JMenuItem openUrlItem = new JMenuItem("Open URL...");
+        openUrlItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_U, shortcutMask | InputEvent.SHIFT_DOWN_MASK));
+        openUrlItem.addActionListener(e -> openUrl());
+        fileMenu.add(openUrlItem);
         JMenu recentMenu = new JMenu("Open Recent");
         recentMenu.addMenuListener(new javax.swing.event.MenuListener() {
             @Override public void menuSelected(javax.swing.event.MenuEvent e) { populateRecentMenu(recentMenu); }
@@ -1165,6 +1175,9 @@ public class EditorWindow {
                     setForeground(UIManager.getColor("Label.disabledForeground") != null
                             ? UIManager.getColor("Label.disabledForeground") : Color.GRAY);
                     setToolTipText("Already listed above this file (circular @import)");
+                } else if (userObject instanceof FileNodeData data && RemoteSite.isMirror(data.file)
+                        && RemoteSite.sourceOf(data.file) != null) {
+                    setToolTipText(RemoteSite.sourceOf(data.file).toString());
                 } else {
                     setToolTipText(null);
                 }
@@ -1769,9 +1782,17 @@ public class EditorWindow {
     }
 
     private void openTreeNode(DefaultMutableTreeNode node) {
-        if (node.getUserObject() instanceof FileNodeData data && !data.cycle && data.file != null && data.file.isFile()) {
-            openFileInTab(data.file);
+        if (!(node.getUserObject() instanceof FileNodeData data) || data.cycle || data.file == null) return;
+        if (RemoteSite.isMirror(data.file) && !RemoteSite.isDownloaded(data.file)
+                && RemoteSite.sourceOf(data.file) != null) {
+            // A linked web page that has not been downloaded yet
+            downloadWithProgress(RemoteSite.sourceOf(data.file), false, page -> {
+                openFileInTab(page);
+                loadPageChildren(node);
+            });
+            return;
         }
+        if (data.file.isFile()) openFileInTab(data.file);
     }
 
     /** Adds the tab to the tab pane with a title and a close button. */
@@ -1953,6 +1974,7 @@ public class EditorWindow {
                 "Error", JOptionPane.ERROR_MESSAGE);
             return;
         }
+        if (RemoteSite.isMirror(file)) makeReadOnly(tabInfo);
 
         // Wire up undo and document change listener
         textArea.getDocument().addUndoableEditListener(tabInfo.undoManager);
@@ -1987,6 +2009,10 @@ public class EditorWindow {
         }
 
         addEditorTab(file.getName(), tabInfo);
+        if (tabInfo.readOnly && RemoteSite.sourceOf(file) != null) {
+            editorTabs.setToolTipTextAt(editorTabs.indexOfComponent(tabInfo.tabComponent),
+                    RemoteSite.sourceOf(file) + " (read-only)");
+        }
         attachLsp(tabInfo);
         SwingUtilities.invokeLater(() -> {
             // The tab may already be gone, e.g. the startup tab when a page is opened at once
@@ -2356,7 +2382,9 @@ public class EditorWindow {
         if (!file.exists()) return;
         this.htmlFile = file;
         updateWindowTitle();
-        filePathLabel.setText(file.getAbsolutePath());
+        URI address = RemoteSite.isMirror(file) ? RemoteSite.sourceOf(file) : null;
+        filePathLabel.setText(address != null
+                ? address + "  (read-only: use Save As to keep a copy)" : file.getAbsolutePath());
 
         // Clear existing tabs
         editorTabs.removeAll();
@@ -2389,7 +2417,8 @@ public class EditorWindow {
      * (with their @imports) and the scripts it loads. Returns the linked stylesheets.
      */
     private List<File> buildFileTree(File file) {
-        rootNode = new DefaultMutableTreeNode(new FileNodeData(file.getName(), file));
+        URI address = RemoteSite.isMirror(file) ? RemoteSite.sourceOf(file) : null;
+        rootNode = new DefaultMutableTreeNode(new FileNodeData(address != null ? address.toString() : file.getName(), file));
         treeModel.setRoot(rootNode);
 
         // Parse HTML for linked CSS files
@@ -2435,6 +2464,147 @@ public class EditorWindow {
         treeModel.reload();
         fileTree.expandRow(0);
         return cssFiles;
+    }
+
+    /** File > Open URL...: downloads a web page and opens it read-only, with its same-host files. */
+    private void openUrl() {
+        String suggestion = "https://";
+        try {
+            Object clip = Toolkit.getDefaultToolkit().getSystemClipboard()
+                    .getData(java.awt.datatransfer.DataFlavor.stringFlavor);
+            if (clip instanceof String text && text.strip().matches("(?i)^https?://\\S+$")) suggestion = text.strip();
+        } catch (Exception ignored) {
+            // No text on the clipboard
+        }
+        String text = suggestion;
+        while (true) {
+            text = (String) JOptionPane.showInputDialog(frame,
+                    "Web page address (http or https):", "Open URL", JOptionPane.PLAIN_MESSAGE, null, null, text);
+            if (text == null) return;
+            URI address = RemoteSite.parseUserUrl(text);
+            if (address != null) {
+                downloadWithProgress(address, false, this::openRemotePage);
+                return;
+            }
+            JOptionPane.showMessageDialog(frame, "\"" + text.strip() + "\" is not an http or https address.",
+                    "Open URL", JOptionPane.WARNING_MESSAGE);
+        }
+    }
+
+    /** Opens a downloaded page in this window if it is empty, else in a new window. */
+    private void openRemotePage(File page) {
+        EditorWindow target = htmlFile != null || hasUnsavedTabs() ? new EditorWindow() : this;
+        target.siteFolder = null;
+        target.openHtmlFile(page);
+        target.frame.toFront();
+    }
+
+    /** Downloads a page and its files with a progress window, then hands the local copy to {@code done}. */
+    private void downloadWithProgress(URI address, boolean refresh, java.util.function.Consumer<File> done) {
+        runWithProgress("Downloading " + address + "...",
+                cancelled -> RemoteSite.download(address, refresh, cancelled), done);
+    }
+
+    /** Work that reports a failure with an exception and stops early when asked. */
+    private interface Download<T> {
+        T run(java.util.function.BooleanSupplier cancelled) throws Exception;
+    }
+
+    /**
+     * Runs a download in the background. A small window with a Cancel button appears if it takes
+     * more than a moment. On success {@code done} runs on the Swing thread; a failure is shown.
+     */
+    private <T> void runWithProgress(String message, Download<T> work, java.util.function.Consumer<T> done) {
+        java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean();
+        JDialog dialog = new JDialog(frame, "Open URL", false);
+        JProgressBar bar = new JProgressBar();
+        bar.setIndeterminate(true);
+        JButton cancel = new JButton("Cancel");
+        JPanel panel = new JPanel(new BorderLayout(8, 8));
+        panel.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        JLabel label = new JLabel(message.length() > 90 ? message.substring(0, 87) + "..." : message);
+        panel.add(label, BorderLayout.NORTH);
+        panel.add(bar, BorderLayout.CENTER);
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        buttons.add(cancel);
+        panel.add(buttons, BorderLayout.SOUTH);
+        dialog.setContentPane(panel);
+        dialog.pack();
+        dialog.setLocationRelativeTo(frame);
+        javax.swing.Timer show = new javax.swing.Timer(400, e -> dialog.setVisible(true));
+        show.setRepeats(false);
+        SwingWorker<T, Void> worker = new SwingWorker<>() {
+            @Override protected T doInBackground() throws Exception {
+                return work.run(cancelled::get);
+            }
+
+            @Override protected void done() {
+                show.stop();
+                dialog.dispose();
+                if (cancelled.get()) return;
+                T result;
+                try {
+                    result = get();
+                } catch (Exception ex) {
+                    JOptionPane.showMessageDialog(frame, "Could not open the page:\n" + downloadError(ex),
+                            "Open URL", JOptionPane.ERROR_MESSAGE);
+                    return;
+                }
+                done.accept(result);
+            }
+        };
+        cancel.addActionListener(e -> {
+            cancelled.set(true);
+            worker.cancel(true);
+        });
+        show.start();
+        worker.execute();
+    }
+
+    private static String downloadError(Exception ex) {
+        Throwable t = ex instanceof java.util.concurrent.ExecutionException && ex.getCause() != null ? ex.getCause() : ex;
+        if (t instanceof java.net.UnknownHostException) return "Unknown host " + t.getMessage();
+        if (t instanceof java.net.http.HttpTimeoutException) return "The server did not answer in time.";
+        if (t instanceof java.net.ConnectException) return "Could not connect to the server.";
+        return t.getMessage() != null ? t.getMessage() : t.toString();
+    }
+
+    /** Downloaded files cannot be changed: typing beeps, and Save goes to Save As. */
+    private void makeReadOnly(TabInfo tab) {
+        tab.readOnly = true;
+        if (tab.textArea.getDocument() instanceof javax.swing.text.AbstractDocument doc) {
+            doc.setDocumentFilter(new javax.swing.text.DocumentFilter() {
+                private boolean allowed() {
+                    if (tab.loading) return true;
+                    Toolkit.getDefaultToolkit().beep();
+                    return false;
+                }
+
+                @Override public void insertString(FilterBypass fb, int offset, String string,
+                        javax.swing.text.AttributeSet attr) throws javax.swing.text.BadLocationException {
+                    if (allowed()) super.insertString(fb, offset, string, attr);
+                }
+
+                @Override public void remove(FilterBypass fb, int offset, int length)
+                        throws javax.swing.text.BadLocationException {
+                    if (allowed()) super.remove(fb, offset, length);
+                }
+
+                @Override public void replace(FilterBypass fb, int offset, int length, String text,
+                        javax.swing.text.AttributeSet attrs) throws javax.swing.text.BadLocationException {
+                    if (allowed()) super.replace(fb, offset, length, text, attrs);
+                }
+            });
+        }
+    }
+
+    /** A downloaded file saved as the user's own copy can be edited. */
+    private void makeEditable(TabInfo tab) {
+        tab.readOnly = false;
+        if (tab.textArea.getDocument() instanceof javax.swing.text.AbstractDocument doc) doc.setDocumentFilter(null);
+        int i = editorTabs.indexOfComponent(tab.tabComponent);
+        if (i >= 0) editorTabs.setToolTipTextAt(i, null);
+        if (tab == previewTab && tab.file != null) filePathLabel.setText(tab.file.getAbsolutePath());
     }
 
     /** The folder opened with File > Open Folder, or null when the TOC shows a single page. */
@@ -2550,6 +2720,9 @@ public class EditorWindow {
     /** Stands in for the children of a linked page until the page is expanded. */
     private static final Object LOADING = "Loading...";
 
+    /** Linked web pages being downloaded because they were expanded. */
+    private final java.util.Set<DefaultMutableTreeNode> downloadingNodes = new java.util.HashSet<>();
+
     private static File canonicalFile(File f) {
         try {
             return f.getCanonicalFile();
@@ -2563,6 +2736,8 @@ public class EditorWindow {
      * they appear. Only pages in the top page's folder or below it are listed.
      */
     private List<File> parseLinkedPages(File page) {
+        // A downloaded page: the same-host pages it links to, downloaded or not
+        if (RemoteSite.isMirror(page)) return RemoteSite.linkedPages(page);
         List<File> pages = new ArrayList<>();
         if (treeRootDir == null || page.getParentFile() == null) return pages;
         try {
@@ -2594,8 +2769,13 @@ public class EditorWindow {
     /** A tree node for a linked page. A page that is already one of its own ancestors is grayed out and has no children. */
     private DefaultMutableTreeNode htmlPageNode(File page, java.util.Set<String> ancestors) {
         boolean cycle = ancestors.contains(canonicalPath(page));
-        DefaultMutableTreeNode node = new DefaultMutableTreeNode(new FileNodeData(page.getName(), page, cycle));
-        if (!cycle && (!parseCSSReferences(page).isEmpty() || !parseScriptReferences(page).isEmpty()
+        boolean remote = RemoteSite.isMirror(page);
+        DefaultMutableTreeNode node = new DefaultMutableTreeNode(
+                new FileNodeData(remote ? RemoteSite.pageLabel(page) : page.getName(), page, cycle));
+        if (!cycle && remote && !RemoteSite.isDownloaded(page)) {
+            // Not downloaded yet: it is downloaded when expanded or opened
+            node.add(new DefaultMutableTreeNode(LOADING));
+        } else if (!cycle && (!parseCSSReferences(page).isEmpty() || !parseScriptReferences(page).isEmpty()
                 || !parseLinkedPages(page).isEmpty())) {
             node.add(new DefaultMutableTreeNode(LOADING));
         }
@@ -2607,6 +2787,28 @@ public class EditorWindow {
         if (node.getChildCount() != 1) return;
         DefaultMutableTreeNode first = (DefaultMutableTreeNode) node.getFirstChild();
         if (first.getUserObject() != LOADING || !(node.getUserObject() instanceof FileNodeData data)) return;
+        if (RemoteSite.isMirror(data.file) && !RemoteSite.isDownloaded(data.file)) {
+            URI address = RemoteSite.sourceOf(data.file);
+            if (address == null || !downloadingNodes.add(node)) return;
+            // Download in the background; "Loading..." stays until it is done
+            new SwingWorker<File, Void>() {
+                @Override protected File doInBackground() throws Exception {
+                    return RemoteSite.download(address, false, () -> !frame.isDisplayable());
+                }
+
+                @Override protected void done() {
+                    downloadingNodes.remove(node);
+                    try {
+                        get();
+                        loadPageChildren(node);
+                    } catch (Exception ex) {
+                        first.setUserObject("Could not download: " + downloadError(ex));
+                        treeModel.nodeChanged(first);
+                    }
+                }
+            }.execute();
+            return;
+        }
         node.removeAllChildren();
         java.util.Set<String> ancestors = new java.util.HashSet<>();
         for (Object o : node.getUserObjectPath()) {
@@ -2735,8 +2937,15 @@ public class EditorWindow {
             String content = Files.readString(htmlFile.toPath(), StandardCharsets.UTF_8);
             Matcher m = Pattern.compile("<script[^>]*\\ssrc\\s*=\\s*[\"']([^\"']+)[\"'][^>]*>",
                     Pattern.CASE_INSENSITIVE).matcher(content);
+            boolean remote = RemoteSite.isMirror(htmlFile);
             while (m.find()) {
                 String src = m.group(1).trim();
+                if (remote) {
+                    // Same-host scripts of a downloaded page, relative or not
+                    File f = RemoteSite.resolve(htmlFile.getParentFile(), src, RemoteSite.Kind.JS);
+                    if (f != null && f.isFile() && !scripts.contains(f)) scripts.add(f);
+                    continue;
+                }
                 if (src.matches("(?i)^([a-z][a-z0-9+.-]*:|//).*")) continue;
                 int cut = src.indexOf('?');
                 if (cut >= 0) src = src.substring(0, cut);
@@ -2781,9 +2990,11 @@ public class EditorWindow {
                 if (fullTag.toLowerCase().contains("stylesheet") ||
                     fullTag.toLowerCase().contains("text/css")) {
                     String href = matcher.group(1);
-                    // Resolve relative to HTML file's directory
-                    File cssFile = new File(htmlFile.getParentFile(), href);
-                    if (cssFile.exists()) {
+                    // Resolve relative to HTML file's directory (a downloaded page: any same-host address)
+                    File cssFile = RemoteSite.isMirror(htmlFile)
+                            ? RemoteSite.resolve(htmlFile.getParentFile(), href, RemoteSite.Kind.CSS)
+                            : new File(htmlFile.getParentFile(), href);
+                    if (cssFile != null && cssFile.exists()) {
                         cssFiles.add(cssFile);
                     }
                 }
@@ -2864,7 +3075,10 @@ public class EditorWindow {
             Pattern.CASE_INSENSITIVE).matcher(css);
         while (matcher.find()) {
             String path = matcher.group(1) != null ? matcher.group(1) : matcher.group(2);
-            if (path != null && !path.startsWith("http://") && !path.startsWith("https://")) {
+            if (path != null && RemoteSite.isMirror(baseDir)) {
+                File importedFile = RemoteSite.resolve(baseDir, path, RemoteSite.Kind.CSS);
+                if (importedFile != null && importedFile.isFile()) imports.add(importedFile);
+            } else if (path != null && !path.startsWith("http://") && !path.startsWith("https://")) {
                 File importedFile = new File(baseDir, path.replaceAll("\\?.*$", ""));
                 if (importedFile.exists()) {
                     imports.add(importedFile);
@@ -2895,6 +3109,38 @@ public class EditorWindow {
             if (choice != JOptionPane.YES_OPTION) return;
         }
 
+        if (RemoteSite.isMirror(htmlFile) && RemoteSite.sourceOf(htmlFile) != null) {
+            // A downloaded page: download it and its open files again, then reload them
+            URI address = RemoteSite.sourceOf(htmlFile);
+            List<File> others = new ArrayList<>();
+            for (TabInfo tab : openTabs.values()) {
+                if (tab.readOnly && tab.file != null && !tab.file.equals(htmlFile)) others.add(tab.file);
+            }
+            runWithProgress("Downloading " + address + "...", cancelled -> {
+                File page = RemoteSite.download(address, true, cancelled);
+                for (File f : others) {
+                    if (cancelled.getAsBoolean()) break;
+                    try {
+                        if (isHtmlName(f) && RemoteSite.sourceOf(f) != null) RemoteSite.download(RemoteSite.sourceOf(f), true, cancelled);
+                        else RemoteSite.refresh(f);
+                    } catch (IOException ignored) {
+                        // Keep the copy downloaded earlier
+                    }
+                }
+                return page;
+            }, page -> reloadFromDisk());
+            return;
+        }
+        reloadFromDisk();
+    }
+
+    private static boolean isHtmlName(File f) {
+        String n = f.getName().toLowerCase();
+        return n.endsWith(".html") || n.endsWith(".htm") || n.endsWith(".shtml");
+    }
+
+    /** Re-reads the project's files from disk, keeping the open tabs and the current one. */
+    private void reloadFromDisk() {
         // Remember what is open so extra tabs and the selection survive the reload
         List<File> previouslyOpen = new ArrayList<>(openTabs.keySet());
         TabInfo active = getActiveTab();
@@ -2920,7 +3166,7 @@ public class EditorWindow {
     private void saveFile() {
         TabInfo tab = getActiveTab();
         if (tab == null) return;
-        if (tab.file == null || !tab.file.exists()) {
+        if (tab.file == null || !tab.file.exists() || tab.readOnly) {
             saveFileAs();
             return;
         }
@@ -2934,7 +3180,11 @@ public class EditorWindow {
     private void saveFileAs(TabInfo tab) {
         if (tab == null) return;
         FileDialog fd = new FileDialog(frame, "Save As", FileDialog.SAVE);
-        if (tab.file != null) {
+        if (tab.readOnly) {
+            // A downloaded file: suggest a folder of the user's, not the download cache
+            fd.setDirectory(System.getProperty("user.home"));
+            fd.setFile(tab.file.getName());
+        } else if (tab.file != null) {
             if (tab.file.getParent() != null) fd.setDirectory(tab.file.getParent());
             fd.setFile(tab.file.getName());
         } else {
@@ -2944,7 +3194,14 @@ public class EditorWindow {
         fd.setVisible(true);
         if (fd.getFile() == null) return;
         File file = new File(fd.getDirectory(), fd.getFile());
+        if (RemoteSite.isMirror(file)) {
+            JOptionPane.showMessageDialog(frame, "Choose a folder outside LayoutLynx's download folder.",
+                    "Save As", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
         if (!writeFile(tab, file)) return;
+        // The copy is the user's own file, so it can be edited
+        if (tab.readOnly) makeEditable(tab);
 
         // The tab now belongs to the new file
         openTabs.values().remove(tab);
@@ -3019,7 +3276,7 @@ public class EditorWindow {
         try {
             for (TabInfo tab : new ArrayList<>(openTabs.values())) {
                 File file = tab.file;
-                if (file == null || !file.isFile()) continue;
+                if (file == null || !file.isFile() || tab.readOnly) continue;
                 String name = file.getName().toLowerCase();
                 if (!(name.endsWith(".css") || name.endsWith(".html")
                         || name.endsWith(".htm") || name.endsWith(".shtml"))) continue;
@@ -3051,7 +3308,12 @@ public class EditorWindow {
             tab.charset = decoded.charset();
             String content = decoded.text();
             int caret = tab.textArea.getCaretPosition();
-            tab.textArea.setText(content);
+            tab.loading = true;
+            try {
+                tab.textArea.setText(content);
+            } finally {
+                tab.loading = false;
+            }
             tab.textArea.setCaretPosition(Math.min(caret, content.length()));
             tab.undoManager.discardAllEdits();
             tab.dirty = false;

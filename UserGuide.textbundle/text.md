@@ -6,7 +6,7 @@
 
 # LayoutLynx User Guide
 
-**Version 1.8.0**
+**Version 2.2.0**
 
 LayoutLynx is a lightweight HTML and CSS editor with a live preview pane, built for rapid front-end prototyping and learning. It runs on macOS, Windows, and Linux. Edit a page and its stylesheets side by side, watch the result update, click any element in the preview to see which CSS rules style it, check your syntax, tidy your code, and ask an AI assistant for help.
 
@@ -194,6 +194,7 @@ On macOS these items appear in the application menu next to the Apple menu (Abou
 | **New > JavaScript** | | Adds an **Untitled.js** tab that starts with a comment giving a description, your user name as author, and today's date. |
 | **Open...** | **Cmd+O** | Opens an HTML or CSS file (see below). |
 | **Open Folder...** | **Cmd+Shift+O** | Opens a whole website folder. The [file tree](#the-file-tree) shows the folder as its root with its HTML files beneath it, and each subfolder that holds HTML files (at any depth) as a sub-node. The folder's `index.html`, or else its first page, opens first. Double-click a page to open it in a tab. Hidden folders, `node_modules`, `target`, `build` and `dist` are left out. **Refresh TOC** rescans the folder. |
+| **Open URL...** | **Cmd+Shift+U** | Downloads a web page and opens it read-only, with the stylesheets and scripts it uses from the same site. See [Opening a Web Page](#opening-a-web-page). |
 | **Close** | **Cmd+W** | Closes the current tab. Asks to save it first if it has changes. |
 | **Close Window** | **Cmd+Shift+W** | Closes this window. Asks to save each file with changes. |
 | **Save** | **Cmd+S** | Saves the current tab. A new file asks for a name first. |
@@ -371,6 +372,27 @@ LayoutLynx reads the HTML file you open and finds its stylesheets, so you do not
 - `@import` rules inside `<style>` blocks in the HTML.
 
 Files that are missing on disk are skipped. If you edit the HTML to add a new `<link>`, choose **Reload All Documents** to pick it up.
+
+### Opening a Web Page
+
+**File > Open URL...** (**Cmd+Shift+U** / **Ctrl+Shift+U**) opens a page from a web site. Type or paste its address; if the clipboard holds an `http` or `https` address, it is filled in for you. If you leave out `https://`, it is added. A small window with a **Cancel** button appears while the page downloads.
+
+LayoutLynx downloads the page and, from the same host (the same scheme, host and port as the page):
+
+- the stylesheets it links with `<link rel="stylesheet">`, and the files they `@import`, to any depth, plus `@import`s in `<style>` blocks;
+- the scripts it loads with `<script src="...">`.
+
+A link counts as the same host whether it is written as a relative path (`css/site.css`, `../about/`, `/contact`) or as a full address (`https://example.com/css/site.css`). Files from other hosts, such as font services and script CDNs, are not downloaded or listed; the preview still loads them.
+
+The file tree shows the page's address as its first line, with its stylesheets and scripts beneath it. The pages it links to on the same host follow, listed by their path on the server (for example `/about/`). A link is listed as a page when its address ends in `.html`, `.htm` or `.shtml`, or when the server reports it as HTML, so links such as `/about/` and `/blog/post` are included and links to images, PDFs and other files are not. LayoutLynx asks the server about at most 200 links per page.
+
+A linked page is downloaded only when you expand it or double-click it. Expanding it lists its own stylesheets, scripts and linked pages. If the download fails, the reason appears in place of its contents. Hover over a line to see the address the file came from.
+
+Downloaded files open **read-only**: typing does nothing, and the path bar shows the address followed by *read-only: use Save As to keep a copy*. **Save** (**Cmd+S**) and **Save As...** both ask where to save a copy. Saving a copy makes that tab editable, and the copy is yours to change like any other file. To work on the whole site, save each file you need into one folder, keeping the site's folder structure, and open it with **File > Open Folder...**.
+
+In the preview, the stylesheets come from the downloaded files. Images, fonts, and any other files the page uses load from the page's real address, so the preview needs a network connection to show them.
+
+**Reload All Documents** downloads the page and its open files again. Downloads are kept in a `LayoutLynx-web` folder in your system's temporary folder.
 
 ### Reload All Documents
 
@@ -821,6 +843,7 @@ LayoutLynx keeps its settings in a folder named `glowingcat` inside the `.config
 | `glowingcat-ai-system-prompt.md`, `glowingcat-ai-prompt.md`, `glowingcat-ai-response.md` | `~/.config/glowingcat/` | The most recent AI system prompt, request, and response, kept for troubleshooting. Overwritten by the next request. |
 | `lsp_servers` | `~/.config/glowingcat/` (`%APPDATA%\glowingcat\` on Windows) | Installed [language servers](#language-servers) and their settings. Shared with other Glowing Cat apps. |
 | AI Config Examples | Desktop | Example Generic vendor configurations, copied the first time the AI chat runs, if you have a Desktop folder. |
+| `LayoutLynx-web` | The system temporary folder | Pages downloaded with [**Open URL...**](#opening-a-web-page) and their stylesheets and scripts, in folders named after the scheme, host and path. Safe to delete when LayoutLynx is not running. |
 | Your HTML and CSS files | Wherever you saved them | LayoutLynx never moves or copies your files. |
 
 On Windows, `~` is your user folder (`C:\Users\<you>`), so the settings are in `C:\Users\<you>\.config\glowingcat`.
