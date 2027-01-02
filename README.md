@@ -30,7 +30,7 @@ A lightweight HTML/CSS editor with a live preview pane, built for rapid front-en
 - **Word Wrap** — Toolbar toggle to wrap long lines in all editor tabs
 - **Code Formatting** — Tidy HTML, CSS, and JavaScript using js-beautify (via GraalVM Polyglot)
 - **Find & Replace** — Full-featured find/replace with regex support and find-all results
-- **AI Chat Panel** — Integrated LLM assistant for code help (configurable vendor/model)
+- **AI Chat Panel** — Integrated LLM assistant for code help (configurable vendor/model, including the Kiro CLI installed on your computer)
 - **AI Agent Tools** — The AI can search the web (Brave Search or Tavily), fetch web pages, read and write files, and run shell commands in a working folder you control, asking you before every write and command
 - **Help Menu** — Online documentation, support, bug and feature request links, license purchase and entry, Check for Updates, AI Settings, and an AI Assistant toggle
 - **macOS Integration** — Native menu bar, file associations, About/Preferences handlers
@@ -53,9 +53,11 @@ The AI always sees your current document content, so its suggestions are context
 
 Configure your LLM provider via **AI Settings...** (in the Help menu):
 
-Alibaba, Anthropic, Cerebras, DeepSeek, Generic (YAML-configured), Generic OpenAI API, Google, Groq, Meta, Mistral, Moonshot AI, Ollama (local), OpenAI, Perplexity, xAI
+Alibaba, Anthropic, Cerebras, DeepSeek, Generic (YAML-configured), Generic OpenAI API, Google, Groq, Kiro CLI, Meta, Mistral, Moonshot AI, Ollama (local), OpenAI, Perplexity, xAI
 
 Set the vendor, model name, and API key. For Ollama, no API key is needed (runs locally on port 11434).
+
+**Kiro CLI** runs the [Kiro CLI](https://kiro.dev/docs/cli/) installed on your computer in headless mode, using your `kiro-cli` login or an optional API key (passed as `KIRO_API_KEY`). Kiro works as its own agent with its own tools, in the AI chat's working folder, so the agent tools below are not used. It can only use the tools listed in AI Settings, `read_file,grep_search` (read-only) by default. Follow-up messages continue the same Kiro session. Text only.
 
 AI connection settings are stored in `~/.config/glowingcat/ai-settings.json` and shared across Glowing Cat applications.
 
