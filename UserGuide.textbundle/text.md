@@ -6,7 +6,7 @@
 
 # LayoutLynx User Guide
 
-**Version 2.2.0**
+**Version 2.3.0**
 
 LayoutLynx is a lightweight HTML and CSS editor with a live preview pane, built for rapid front-end prototyping and learning. It runs on macOS, Windows, and Linux. Edit a page and its stylesheets side by side, watch the result update, click any element in the preview to see which CSS rules style it, check your syntax, tidy your code, and ask an AI assistant for help.
 
@@ -671,8 +671,8 @@ Clicking **OK** saves your settings and the next message you send uses the new v
 | Generic OpenAI API | OpenAI-compatible, custom endpoint | Enter the **Endpoint**. |
 | Google | OpenAI-compatible | |
 | Groq | OpenAI-compatible | |
-| Kiro CLI | Runs the `kiro-cli` program on your computer | Uses your `kiro-cli` login, or an API key. Kiro uses its own tools. See below. |
 | IBM watsonx | OpenAI-compatible | |
+| Kiro CLI | Runs the `kiro-cli` program on your computer | Uses your `kiro-cli` login, or an API key. Kiro uses its own tools. See below. |
 | Meta | OpenAI-compatible | |
 | Microsoft Azure | OpenAI-compatible | The built-in address contains the placeholder `YOUR_RESOURCE_NAME`. Use **Generic** or **Generic OpenAI API** with your own resource address. |
 | Mistral | OpenAI-compatible | |
